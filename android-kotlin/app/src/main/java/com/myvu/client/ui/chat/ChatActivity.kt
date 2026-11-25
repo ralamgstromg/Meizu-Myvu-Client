@@ -1,69 +1,113 @@
 package com.myvu.client.ui.chat
 
-import com.myvu.client.core.errors.userMessage
+import android.Manifest
 import android.app.Activity
-import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.net.Uri
 import android.os.Bundle
-import android.view.KeyEvent
-import android.view.LayoutInflater
-import android.view.View
-import android.view.ViewGroup
-import android.view.inputmethod.EditorInfo
-import android.widget.EditText
-import android.widget.ImageButton
-import android.widget.ImageView
-import android.widget.LinearLayout
-import android.widget.ProgressBar
-import android.widget.TextView
 import android.widget.Toast
-import androidx.activity.OnBackPressedCallback
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.view.GravityCompat
-import androidx.drawerlayout.widget.DrawerLayout
-import androidx.lifecycle.lifecycleScope
-import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
-import com.google.android.material.button.MaterialButton
-import com.google.android.material.chip.Chip
-import com.google.android.material.navigation.NavigationView
-import com.myvu.client.R
-import android.Manifest
-import android.content.pm.PackageManager
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Send
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import com.myvu.client.ai.AndroidSpeechRecognizer
+import androidx.lifecycle.lifecycleScope
+import com.myvu.client.R
+import com.myvu.client.ai.AgenticToolExecutor
 import com.myvu.client.ai.AiProvider
+import com.myvu.client.ai.AndroidSpeechRecognizer
 import com.myvu.client.ai.DailyBriefingService
 import com.myvu.client.ai.PhoneActionExecutor
+import com.myvu.client.ai.SensitiveActionGate
 import com.myvu.client.ai.VoiceActionRouter
-import com.myvu.client.core.EdgeToEdgeHelper
+import com.myvu.client.core.LockScreenHelper
 import com.myvu.client.core.LogBus
 import com.myvu.client.core.Prefs
 import com.myvu.client.core.TextToSpeechHelper
+import com.myvu.client.core.errors.userMessage
 import com.myvu.client.data.ChatMessage
 import com.myvu.client.data.UserProfileAnalyzer
 import com.myvu.client.database.AppDatabase
 import com.myvu.client.database.VoiceRecording
+import com.myvu.client.service.BluetoothDeviceManager
+import com.myvu.client.skills.SkillExecutor
 import com.myvu.client.skills.SkillRegistry
-import com.myvu.client.ui.ActivityLogActivity
-import com.myvu.client.ui.ConnectActivity
 import com.myvu.client.ui.DeviceManagementBottomSheet
-import com.myvu.client.ui.GlassesSettingsActivity
-import com.myvu.client.ui.HeadphoneSettingsActivity
 import com.myvu.client.ui.NotesActivity
-import com.myvu.client.ui.NotificationAppsActivity
 import com.myvu.client.ui.SettingsActivity
-import com.myvu.client.ui.TrackpadActivity
 import com.myvu.client.ui.VoiceRecorderActivity
+import com.myvu.client.ui.components.EmptyStateCard
+import com.myvu.client.ui.components.MyvuTopBar
+import com.myvu.client.ui.components.StatusPill
+import com.myvu.client.ui.theme.MyvuTheme
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.flow.collectLatest
-import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.launch
 import java.io.File
 import java.io.FileOutputStream
 import java.text.SimpleDateFormat
@@ -72,52 +116,28 @@ import java.util.Locale
 import java.util.UUID
 
 /**
- * Full-Screen Chat Activity supporting history tracking, quick skill access toolbar,
- * instant Enter sending, voice/text/image inputs, and mobile device control actions.
+ * Pantalla principal de Chat con IA en Compose: historial persistente, barras rápidas de skills,
+ * adjunto de imágenes, voz STT y acceso directo a dispositivos y ajustes.
  */
 class ChatActivity : AppCompatActivity() {
 
-    private lateinit var topBar: View
-    private lateinit var bottomBar: View
-    private lateinit var chatDrawerLayout: DrawerLayout
-    private lateinit var btnNavigationDrawer: ImageButton
-    private lateinit var chatNavigationView: NavigationView
-    private lateinit var btnQuickAiNotes: MaterialButton
-    private lateinit var btnQuickRecordMeeting: MaterialButton
-    private lateinit var btnQuickDailyBriefing: MaterialButton
-    private lateinit var btnQuickTasks: MaterialButton
-    private lateinit var btnQuickDevicesShortcut: MaterialButton
-    private lateinit var btnDevices: MaterialButton
-    private lateinit var btnChatSettings: ImageButton
-    private lateinit var rvChatHistory: RecyclerView
-    private lateinit var edtChatMessage: EditText
-    private lateinit var btnSendChat: MaterialButton
-    private lateinit var btnAttachImage: MaterialButton
-    private lateinit var btnVoiceMic: MaterialButton
-    private lateinit var progressChat: ProgressBar
-    private lateinit var layImagePreview: LinearLayout
-    private lateinit var imgAttachedPreview: ImageView
-    private lateinit var btnRemoveAttachedImage: ImageButton
-
     private var currentSessionId: String = UUID.randomUUID().toString()
-    private var attachedImageUri: Uri? = null
     private var speakNextResponse: Boolean = false
     private var inProcessSpeechRecognizer: AndroidSpeechRecognizer? = null
 
-    private val chatAdapter = ChatAdapter()
+    private var inputText by mutableStateOf("")
+    private var attachedImageUri by mutableStateOf<Uri?>(null)
+    private var isSending by mutableStateOf(false)
+    private var showSkillsDialog by mutableStateOf(false)
+    private var showImageSourceDialog by mutableStateOf(false)
 
     private val galleryLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
-        if (uri != null) {
-            setAttachedImage(uri)
-        }
+        if (uri != null) attachedImageUri = uri
     }
 
     private val cameraLauncher = registerForActivityResult(ActivityResultContracts.TakePicturePreview()) { bitmap: Bitmap? ->
         if (bitmap != null) {
-            val uri = saveBitmapToCache(bitmap)
-            if (uri != null) {
-                setAttachedImage(uri)
-            }
+            saveBitmapToCache(bitmap)?.let { attachedImageUri = it }
         }
     }
 
@@ -126,7 +146,7 @@ class ChatActivity : AppCompatActivity() {
             val matches = result.data?.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS)
             val spokenText = matches?.firstOrNull()
             if (!spokenText.isNullOrBlank()) {
-                edtChatMessage.setText(spokenText)
+                inputText = spokenText
                 sendUserQuery(spokenText)
             }
         }
@@ -134,410 +154,111 @@ class ChatActivity : AppCompatActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        com.myvu.client.core.LockScreenHelper.setupShowWhenLocked(this)
-        setContentView(R.layout.activity_chat)
+        enableEdgeToEdge()
+        LockScreenHelper.setupShowWhenLocked(this)
+
+        val devManager = BluetoothDeviceManager.getInstance(this)
+        devManager.syncPairedDevices()
+        val messagesFlow = AppDatabase.getInstance(this).chatDao().getAllMessagesFlow()
+
+        setContent {
+            val messages by messagesFlow.collectAsState(initial = emptyList())
+            val activeDevice by devManager.activeDevice.collectAsState(initial = null)
+            val allDevices by devManager.getAllDevicesFlow().collectAsState(initial = emptyList())
+            val connectedCount = allDevices.count { it.isConnected }
+
+            MyvuTheme {
+                ChatScreen(
+                    messages = messages,
+                    inputText = inputText,
+                    attachedImageUri = attachedImageUri,
+                    isSending = isSending,
+                    activeDeviceName = activeDevice?.takeIf { it.isConnected }?.name,
+                    connectedCount = connectedCount,
+                    showSkillsDialog = showSkillsDialog,
+                    showImageSourceDialog = showImageSourceDialog,
+                    onBack = { finish() },
+                    onOpenDevices = { DeviceManagementBottomSheet.show(supportFragmentManager) },
+                    onOpenSettings = { startActivity(Intent(this, SettingsActivity::class.java)) },
+                    onInputChange = { inputText = it },
+                    onSend = {
+                        val trimmed = inputText.trim()
+                        if (trimmed.isNotBlank() || attachedImageUri != null) sendUserQuery(trimmed)
+                    },
+                    onOpenImagePicker = { showImageSourceDialog = true },
+                    onDismissImagePicker = { showImageSourceDialog = false },
+                    onPickCamera = { showImageSourceDialog = false; cameraLauncher.launch(null) },
+                    onPickGallery = { showImageSourceDialog = false; galleryLauncher.launch("image/*") },
+                    onClearAttachment = { attachedImageUri = null },
+                    onStartVoice = ::launchVoiceStt,
+                    onOpenSkillsDialog = { showSkillsDialog = true },
+                    onDismissSkillsDialog = { showSkillsDialog = false },
+                    onInsertTemplate = { tmpl -> inputText = tmpl },
+                    onRunDailyBriefing = ::runDailyBriefing,
+                    onOpenNotes = { startActivity(Intent(this, NotesActivity::class.java)) },
+                    onOpenReminders = {
+                        startActivity(Intent(this, NotesActivity::class.java).putExtra("PAGE", "REMINDERS"))
+                    },
+                    onStartMeetingRecorder = {
+                        startActivity(
+                            Intent(this, VoiceRecorderActivity::class.java)
+                                .putExtra("CATEGORY", VoiceRecording.CATEGORY_MEETING)
+                                .putExtra("AUTO_START_RECORDING", true)
+                        )
+                    }
+                )
+            }
+        }
 
         if (intent?.getBooleanExtra(EXTRA_AUTO_START_STT, false) == true) {
             handleAutoStartStt()
         }
-        // Deferred until onCreate has wired every view sendUserQuery() touches.
-        intent?.let { i -> window.decorView.post { handleInitialQuery(i) } }
-
-        chatDrawerLayout = findViewById(R.id.chatDrawerLayout)
-        topBar = findViewById(R.id.topBar)
-        bottomBar = findViewById(R.id.bottomBar)
-        btnNavigationDrawer = findViewById(R.id.btnNavigationDrawer)
-        chatNavigationView = findViewById(R.id.chatNavigationView)
-        btnQuickAiNotes = findViewById(R.id.btnQuickAiNotes)
-        btnQuickRecordMeeting = findViewById(R.id.btnQuickRecordMeeting)
-        btnQuickDailyBriefing = findViewById(R.id.btnQuickDailyBriefing)
-        btnQuickTasks = findViewById(R.id.btnQuickTasks)
-        btnQuickDevicesShortcut = findViewById(R.id.btnQuickDevicesShortcut)
-        btnDevices = findViewById(R.id.btnDevices)
-        btnChatSettings = findViewById(R.id.btnChatSettings)
-        rvChatHistory = findViewById(R.id.rvChatHistory)
-        edtChatMessage = findViewById(R.id.edtChatMessage)
-        btnSendChat = findViewById(R.id.btnSendChat)
-        btnAttachImage = findViewById(R.id.btnAttachImage)
-        btnVoiceMic = findViewById(R.id.btnVoiceMic)
-        progressChat = findViewById(R.id.progressChat)
-        layImagePreview = findViewById(R.id.layImagePreview)
-        imgAttachedPreview = findViewById(R.id.imgAttachedPreview)
-        btnRemoveAttachedImage = findViewById(R.id.btnRemoveAttachedImage)
-
-        // Navigation drawer trigger
-        btnNavigationDrawer.setOnClickListener {
-            chatDrawerLayout.openDrawer(GravityCompat.START)
-        }
-
-        // Handle back press to close drawer if open
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                if (chatDrawerLayout.isDrawerOpen(GravityCompat.START)) {
-                    chatDrawerLayout.closeDrawer(GravityCompat.START)
-                } else {
-                    isEnabled = false
-                    onBackPressedDispatcher.onBackPressed()
-                }
-            }
-        })
-
-        // Navigation Drawer Item Click Handler
-        chatNavigationView.setNavigationItemSelectedListener { menuItem ->
-            chatDrawerLayout.closeDrawer(GravityCompat.START)
-            when (menuItem.itemId) {
-                R.id.nav_chat_sidebar -> {
-                    // Already in Chat
-                }
-                R.id.nav_notes -> {
-                    startActivity(Intent(this, NotesActivity::class.java))
-                }
-                R.id.nav_voice_recorder -> {
-                    startActivity(Intent(this, VoiceRecorderActivity::class.java))
-                }
-                R.id.nav_devices -> {
-                    DeviceManagementBottomSheet.show(supportFragmentManager)
-                }
-                R.id.nav_dashboard -> {
-                    startActivity(Intent(this, ConnectActivity::class.java))
-                }
-                R.id.nav_ai_config -> {
-                    startActivity(Intent(this, SettingsActivity::class.java))
-                }
-                R.id.nav_trackpad -> {
-                    startActivity(Intent(this, TrackpadActivity::class.java))
-                }
-                R.id.nav_notifications -> {
-                    startActivity(Intent(this, NotificationAppsActivity::class.java))
-                }
-                R.id.nav_logs -> {
-                    startActivity(Intent(this, ActivityLogActivity::class.java))
-                }
-                R.id.nav_total_disconnect -> {
-                    com.myvu.client.core.TotalDisconnectHelper.performTotalDisconnect(this)
-                }
-            }
-            true
-        }
-
-        // Quick AI Action Buttons
-        btnQuickAiNotes.setOnClickListener {
-            startActivity(Intent(this, NotesActivity::class.java))
-        }
-
-        btnQuickRecordMeeting.setOnClickListener {
-            val intent = Intent(this, VoiceRecorderActivity::class.java).apply {
-                putExtra("CATEGORY", VoiceRecording.CATEGORY_MEETING)
-                putExtra("AUTO_START_RECORDING", true)
-            }
-            startActivity(intent)
-        }
-
-        btnQuickDailyBriefing.setOnClickListener {
-            val briefingText = DailyBriefingService.generateBriefingText(this)
-            TextToSpeechHelper.speak(briefingText)
-            lifecycleScope.launch(Dispatchers.IO) {
-                UserProfileAnalyzer.getInstance(this@ChatActivity).recordMessage(
-                    currentSessionId,
-                    "AI",
-                    "☀️ **Resumen de tu Día (Briefing)**:\n\n$briefingText",
-                    "TEXT",
-                    "DAILY_BRIEFING"
-                )
-            }
-        }
-
-        btnQuickTasks.setOnClickListener {
-            val intent = Intent(this, NotesActivity::class.java).apply {
-                putExtra("PAGE", "REMINDERS")
-            }
-            startActivity(intent)
-        }
-
-        btnQuickDevicesShortcut.setOnClickListener {
-            DeviceManagementBottomSheet.show(supportFragmentManager)
-        }
-
-        // Configure Edge-To-Edge for status bar / notch & navigation bar
-        val cupertinoTabBar: View? = findViewById(R.id.cupertinoTabBar)
-        EdgeToEdgeHelper.setupEdgeToEdge(this, topBar, bottomBar, rvChatHistory, cupertinoTabBar)
-
-        rvChatHistory.layoutManager = LinearLayoutManager(this).apply {
-            stackFromEnd = true
-        }
-        rvChatHistory.adapter = chatAdapter
-
-        btnDevices.setOnClickListener {
-            DeviceManagementBottomSheet.show(supportFragmentManager)
-        }
-
-        // Observe active Bluetooth device and update UI & Drawer Header
-        val devManager = com.myvu.client.service.BluetoothDeviceManager.getInstance(this)
-        devManager.syncPairedDevices()
-        lifecycleScope.launch {
-            devManager.activeDevice.collectLatest { dev ->
-                val headerView = chatNavigationView.getHeaderView(0)
-                val txtHeaderTitle = headerView?.findViewById<TextView>(R.id.txtHeaderTitle)
-                val txtHeaderStatus = headerView?.findViewById<TextView>(R.id.txtHeaderStatus)
-
-                if (dev != null && dev.isConnected) {
-                    btnDevices.text = dev.name.take(12)
-                    if (dev.deviceType == com.myvu.client.data.BluetoothDeviceType.HEADPHONES.name) {
-                        btnDevices.setIconResource(R.drawable.ic_headphones)
-                    } else if (dev.deviceType == com.myvu.client.data.BluetoothDeviceType.SMART_GLASSES.name) {
-                        btnDevices.setIconResource(R.drawable.ic_glasses)
-                    } else {
-                        btnDevices.setIconResource(R.drawable.ic_bluetooth_device)
-                    }
-                    txtHeaderTitle?.text = dev.name
-                    txtHeaderStatus?.text = "Conectado • ${dev.deviceType}"
-                } else {
-                    btnDevices.text = "Dispositivos"
-                    btnDevices.setIconResource(R.drawable.ic_bluetooth_device)
-                    txtHeaderTitle?.text = "Aura • Agente IA"
-                    txtHeaderStatus?.text = "Sin dispositivo conectado"
-                }
-            }
-        }
-
-        // Dynamic Wearables Carousel Widgets Update via Room Database Flow
-        lifecycleScope.launch {
-            devManager.getAllDevicesFlow().collectLatest { devices ->
-                val txtGlassesStatus: TextView? = findViewById(R.id.txtGlassesStatus)
-                val txtGlassesBattery: TextView? = findViewById(R.id.txtGlassesBattery)
-                val txtHeadphonesStatus: TextView? = findViewById(R.id.txtHeadphonesStatus)
-                val txtHeadphonesBattery: TextView? = findViewById(R.id.txtHeadphonesBattery)
-                val txtWearablesCount: TextView? = findViewById(R.id.txtWearablesCount)
-
-                val glasses = devices.find { it.deviceType == com.myvu.client.data.BluetoothDeviceType.SMART_GLASSES.name }
-                val headphones = devices.find { it.deviceType == com.myvu.client.data.BluetoothDeviceType.HEADPHONES.name }
-
-                if (glasses != null && glasses.isConnected) {
-                    txtGlassesStatus?.text = "Conectadas"
-                    val liveBatt = glasses.batteryLevel 
-                        ?: com.myvu.client.service.MyvuService.activeConnection()?.glassesInfo()?.battery?.takeIf { it in 0..100 }
-                    txtGlassesBattery?.text = if (liveBatt != null) "$liveBatt%" else "--"
-                } else {
-                    txtGlassesStatus?.text = "Desconectadas"
-                    txtGlassesBattery?.text = "--"
-                }
-
-                if (headphones != null && headphones.isConnected) {
-                    txtHeadphonesStatus?.text = "Conectados"
-                    val liveBatt = headphones.batteryLevel?.takeIf { it in 0..100 }
-                    txtHeadphonesBattery?.text = if (liveBatt != null) "$liveBatt%" else "--"
-                } else {
-                    txtHeadphonesStatus?.text = "Desconectados"
-                    txtHeadphonesBattery?.text = "--"
-                }
-                val totalConnected = devices.count { it.isConnected }
-                txtWearablesCount?.text = "$totalConnected Activo(s)"
-            }
-        }
-
-        // Theme Toggle (Light / Dark Mode)
-        findViewById<ImageButton>(R.id.btnThemeToggle)?.let { btnTheme ->
-            btnTheme.setOnClickListener {
-                val current = Prefs.themeMode(this)
-                val isCurrentlyDark = current == Prefs.THEME_MODE_DARK ||
-                    (current == Prefs.THEME_MODE_SYSTEM && (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES)
-                val next = if (isCurrentlyDark) Prefs.THEME_MODE_LIGHT else Prefs.THEME_MODE_DARK
-                Prefs.setThemeMode(this, next)
-                Toast.makeText(this, if (next == Prefs.THEME_MODE_DARK) "Modo Oscuro" else "Modo Claro", Toast.LENGTH_SHORT).show()
-                recreate()
-            }
-        }
-
-        // Wearable Widgets click actions
-        findViewById<View>(R.id.cardWearableGlasses)?.setOnClickListener {
-            lifecycleScope.launch {
-                val devices = withContext(Dispatchers.IO) {
-                    AppDatabase.getInstance(this@ChatActivity).bluetoothDeviceDao().getAllDevices()
-                }
-                val glassesDev = devices.find { it.deviceType == com.myvu.client.data.BluetoothDeviceType.SMART_GLASSES.name }
-                    ?: devices.find { it.name.contains("MYVU", ignoreCase = true) }
-                val mac = glassesDev?.macAddress?.takeIf { it.isNotBlank() } ?: com.myvu.client.core.Prefs.targetMac(this@ChatActivity)
-                GlassesSettingsActivity.start(
-                    this@ChatActivity,
-                    mac,
-                    glassesDev?.name ?: "Gafas Meizu MYVU"
-                )
-            }
-        }
-        findViewById<View>(R.id.cardWearableHeadphones)?.setOnClickListener {
-            lifecycleScope.launch {
-                val devices = withContext(Dispatchers.IO) {
-                    AppDatabase.getInstance(this@ChatActivity).bluetoothDeviceDao().getAllDevices()
-                }
-                val headphonesDev = devices.find { it.deviceType == com.myvu.client.data.BluetoothDeviceType.HEADPHONES.name }
-                HeadphoneSettingsActivity.start(this@ChatActivity, headphonesDev?.macAddress)
-            }
-        }
-        findViewById<View>(R.id.cardWearablePair)?.setOnClickListener {
-            DeviceManagementBottomSheet.show(supportFragmentManager)
-        }
-
-        // Cupertino 5-Tab Bar Click Handlers
-        findViewById<View>(R.id.tabHub)?.setOnClickListener {
-            if (chatAdapter.itemCount > 0) {
-                rvChatHistory.smoothScrollToPosition(chatAdapter.itemCount - 1)
-            }
-        }
-        findViewById<View>(R.id.tabDevices)?.setOnClickListener {
-            DeviceManagementBottomSheet.show(supportFragmentManager)
-        }
-        findViewById<View>(R.id.tabArStudio)?.setOnClickListener {
-            startActivity(Intent(this, TrackpadActivity::class.java))
-        }
-        findViewById<View>(R.id.tabTranslate)?.setOnClickListener {
-            insertSkillTemplate("Traduce a español: ")
-        }
-        findViewById<View>(R.id.tabNotes)?.setOnClickListener {
-            startActivity(Intent(this, NotesActivity::class.java))
-        }
-
-        btnChatSettings.setOnClickListener {
-            startActivity(Intent(this, SettingsActivity::class.java))
-        }
-
-        btnRemoveAttachedImage.setOnClickListener {
-            attachedImageUri = null
-            layImagePreview.visibility = View.GONE
-        }
-
-        btnAttachImage.setOnClickListener { showImageSourceDialog() }
-
-        btnVoiceMic.setOnClickListener { launchVoiceStt() }
-
-        btnSendChat.setOnClickListener {
-            val text = edtChatMessage.text.toString().trim()
-            if (text.isNotBlank() || attachedImageUri != null) {
-                sendUserQuery(text)
-            }
-        }
-
-        // Configure Instant Send on IME Action & Keyboard Enter
-        edtChatMessage.setOnEditorActionListener { _, actionId, event ->
-            val isSendAction = actionId == EditorInfo.IME_ACTION_SEND ||
-                    actionId == EditorInfo.IME_ACTION_DONE ||
-                    actionId == EditorInfo.IME_ACTION_GO ||
-                    actionId == EditorInfo.IME_NULL
-            val isEnterKey = event != null && event.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN
-
-            if (isSendAction || isEnterKey) {
-                val text = edtChatMessage.text.toString().trim()
-                if (text.isNotBlank() || attachedImageUri != null) {
-                    sendUserQuery(text)
-                }
-                true
-            } else {
-                false
-            }
-        }
-
-        // Configure Hardware Keyboard Enter Key
-        edtChatMessage.setOnKeyListener { _, keyCode, event ->
-            if (keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN) {
-                val text = edtChatMessage.text.toString().trim()
-                if (text.isNotBlank() || attachedImageUri != null) {
-                    sendUserQuery(text)
-                }
-                true
-            } else {
-                false
-            }
-        }
-
-        // TextWatcher safety fallback: detect '\n' typed on any Android soft keyboard
-        edtChatMessage.addTextChangedListener(object : android.text.TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                if (s != null && s.contains("\n")) {
-                    val cleanText = s.toString().replace("\n", "").trim()
-                    edtChatMessage.setText("")
-                    if (cleanText.isNotBlank() || attachedImageUri != null) {
-                        sendUserQuery(cleanText)
-                    }
-                }
-            }
-            override fun afterTextChanged(s: android.text.Editable?) {}
-        })
-
-        setupQuickSkillsBar()
-        observeChatHistory()
+        intent?.let { handleInitialQuery(it) }
     }
 
-    private fun setupQuickSkillsBar() {
-        val btnAllSkills: MaterialButton = findViewById(R.id.btnAllSkills)
-        val chipCall: Chip = findViewById(R.id.chipCall)
-        val chipWhatsapp: Chip = findViewById(R.id.chipWhatsapp)
-        val chipEmail: Chip = findViewById(R.id.chipEmail)
-        val chipTelegram: Chip = findViewById(R.id.chipTelegram)
-        val chipGoogle: Chip = findViewById(R.id.chipGoogle)
-        val chipWiki: Chip = findViewById(R.id.chipWiki)
-        val chipWeather: Chip = findViewById(R.id.chipWeather)
-        val chipCurrency: Chip = findViewById(R.id.chipCurrency)
-        val chipNote: Chip = findViewById(R.id.chipNote)
-        val chipReminder: Chip = findViewById(R.id.chipReminder)
-        val chipRecorder: Chip = findViewById(R.id.chipRecorder)
-
-        btnAllSkills.setOnClickListener { showSkillsDialog() }
-        chipCall.setOnClickListener { insertSkillTemplate("Llamar a ") }
-        chipWhatsapp.setOnClickListener { insertSkillTemplate("Enviar whatsapp a ") }
-        chipEmail.setOnClickListener { insertSkillTemplate("Enviar email a ") }
-        chipTelegram.setOnClickListener { insertSkillTemplate("Enviar telegram a ") }
-        chipGoogle.setOnClickListener { insertSkillTemplate("Buscar en Google ") }
-        chipWiki.setOnClickListener { insertSkillTemplate("Buscar en Wikipedia ") }
-        chipWeather.setOnClickListener { insertSkillTemplate("Clima en ") }
-        chipCurrency.setOnClickListener { insertSkillTemplate("Convertir 100 USD a COP") }
-        chipNote.setOnClickListener { insertSkillTemplate("Crear nota con titulo: ") }
-        chipReminder.setOnClickListener { insertSkillTemplate("Recordar en 30 minutos: ") }
-        chipRecorder.setOnClickListener { insertSkillTemplate("Iniciar grabacion de voz IA") }
-    }
-
-    private fun insertSkillTemplate(template: String) {
-        edtChatMessage.setText(template)
-        edtChatMessage.setSelection(template.length)
-        edtChatMessage.requestFocus()
-        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? android.view.inputmethod.InputMethodManager
-        imm?.showSoftInput(edtChatMessage, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
-    }
-
-    private fun showSkillsDialog() {
-        val skills = SkillRegistry.getAllSkills()
-        if (skills.isEmpty()) {
-            Toast.makeText(this, "No hay habilidades registradas", Toast.LENGTH_SHORT).show()
-            return
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(EXTRA_AUTO_START_STT, false)) {
+            handleAutoStartStt()
         }
-        val names = skills.map { "⚡ ${it.name}\n${it.description}" }.toTypedArray()
-        AlertDialog.Builder(this)
-            .setTitle("Habilidades Disponibles (Skills)")
-            .setItems(names) { _, which ->
-                val selectedSkill = skills[which]
-                insertSkillTemplate("Usa la habilidad ${selectedSkill.id} para ")
-            }
-            .setNegativeButton("Cancelar", null)
-            .show()
+        handleInitialQuery(intent)
     }
 
-    private fun observeChatHistory() {
-        lifecycleScope.launch {
-            val dao = AppDatabase.getInstance(this@ChatActivity).chatDao()
-            dao.getAllMessagesFlow().collectLatest { messages ->
-                if (!isFinishing && !isDestroyed) {
-                    chatAdapter.submitList(messages)
-                    if (messages.isNotEmpty()) {
-                        rvChatHistory.smoothScrollToPosition(messages.size - 1)
-                    }
-                }
-            }
+    override fun onResume() {
+        super.onResume()
+        BluetoothDeviceManager.getInstance(this).refreshAllDeviceBatteries()
+    }
+
+    override fun onDestroy() {
+        inProcessSpeechRecognizer?.destroy()
+        inProcessSpeechRecognizer = null
+        super.onDestroy()
+    }
+
+    private fun handleInitialQuery(intent: Intent) {
+        val query = intent.getStringExtra(EXTRA_INITIAL_QUERY)?.trim().orEmpty()
+        intent.removeExtra(EXTRA_INITIAL_QUERY)
+        if (query.isNotEmpty()) sendUserQuery(query)
+    }
+
+    private fun handleAutoStartStt() {
+        speakNextResponse = true
+        launchVoiceStt()
+    }
+
+    private fun runDailyBriefing() {
+        val briefingText = DailyBriefingService.generateBriefingText(this)
+        TextToSpeechHelper.speak(briefingText)
+        lifecycleScope.launch(Dispatchers.IO) {
+            UserProfileAnalyzer.getInstance(this@ChatActivity).recordMessage(
+                currentSessionId,
+                "AI",
+                "Resumen del día:\n\n$briefingText",
+                "TEXT",
+                "DAILY_BRIEFING"
+            )
         }
-    }
-
-    private fun setAttachedImage(uri: Uri) {
-        attachedImageUri = uri
-        imgAttachedPreview.setImageURI(uri)
-        layImagePreview.visibility = View.VISIBLE
     }
 
     private fun saveBitmapToCache(bitmap: Bitmap): Uri? {
@@ -551,51 +272,6 @@ class ChatActivity : AppCompatActivity() {
             LogBus.error("ChatActivity -> Error saving attached bitmap", e)
             null
         }
-    }
-
-    private fun showImageSourceDialog() {
-        AlertDialog.Builder(this)
-            .setTitle("Adjuntar Imagen")
-            .setItems(arrayOf("Cámara", "Galería")) { _, which ->
-                if (which == 0) {
-                    cameraLauncher.launch(null)
-                } else {
-                    galleryLauncher.launch("image/*")
-                }
-            }
-            .show()
-    }
-
-    override fun onNewIntent(intent: Intent) {
-        super.onNewIntent(intent)
-        setIntent(intent)
-        if (intent?.getBooleanExtra(EXTRA_AUTO_START_STT, false) == true) {
-            handleAutoStartStt()
-        }
-        intent?.let { handleInitialQuery(it) }
-    }
-
-    /** Sends a question passed by another screen (e.g. the "Hoy" ask bar) once. */
-    private fun handleInitialQuery(intent: Intent) {
-        val query = intent.getStringExtra(EXTRA_INITIAL_QUERY)?.trim().orEmpty()
-        intent.removeExtra(EXTRA_INITIAL_QUERY)
-        if (query.isNotEmpty()) sendUserQuery(query)
-    }
-
-    override fun onResume() {
-        super.onResume()
-        com.myvu.client.service.BluetoothDeviceManager.getInstance(this).refreshAllDeviceBatteries()
-    }
-
-    private fun handleAutoStartStt() {
-        speakNextResponse = true
-        launchVoiceStt()
-    }
-
-    override fun onDestroy() {
-        inProcessSpeechRecognizer?.destroy()
-        inProcessSpeechRecognizer = null
-        super.onDestroy()
     }
 
     private fun launchVoiceStt() {
@@ -625,18 +301,14 @@ class ChatActivity : AppCompatActivity() {
         Toast.makeText(this, "Escuchando...", Toast.LENGTH_SHORT).show()
         val started = recognizer.start(
             languageTag = Locale.getDefault().toLanguageTag(),
-            onPartial = { partial ->
-                edtChatMessage.setText(partial)
-            },
+            onPartial = { partial -> inputText = partial },
             onResult = { result ->
                 if (result.isNotBlank()) {
-                    edtChatMessage.setText(result)
+                    inputText = result
                     sendUserQuery(result)
                 }
             },
-            onError = { _, msg ->
-                Toast.makeText(this, "STT: $msg", Toast.LENGTH_SHORT).show()
-            }
+            onError = { _, msg -> Toast.makeText(this, "STT: $msg", Toast.LENGTH_SHORT).show() }
         )
         if (!started) {
             Toast.makeText(this, "Reconocimiento de voz no disponible en este dispositivo", Toast.LENGTH_SHORT).show()
@@ -644,27 +316,25 @@ class ChatActivity : AppCompatActivity() {
     }
 
     private fun sendUserQuery(text: String) {
-        val mediaType = if (attachedImageUri != null) "IMAGE" else "TEXT"
-        val queryText = if (text.isBlank() && attachedImageUri != null) "[Imagen adjunta]" else text
+        val currentImage = attachedImageUri
+        val mediaType = if (currentImage != null) "IMAGE" else "TEXT"
+        val queryText = if (text.isBlank() && currentImage != null) "[Imagen adjunta]" else text
+        val imageUriString = currentImage?.toString()
 
-        edtChatMessage.setText("")
-        val imageUriString = attachedImageUri?.toString()
+        inputText = ""
         attachedImageUri = null
-        layImagePreview.visibility = View.GONE
+        isSending = true
 
         val analyzer = UserProfileAnalyzer.getInstance(this)
         analyzer.recordMessage(currentSessionId, "USER", queryText, mediaType, imageUriString)
-
-        progressChat.visibility = View.VISIBLE
 
         lifecycleScope.launch(Dispatchers.IO) {
             val executor = PhoneActionExecutor(this@ChatActivity)
             val router = VoiceActionRouter(this@ChatActivity, executor)
 
-            // A sensitive action the model asked for last turn runs only on the user's confirmation.
-            val confirmed = com.myvu.client.ai.SensitiveActionGate.resolve(queryText)
+            val confirmed = SensitiveActionGate.resolve(queryText)
             val route = if (confirmed == null) router.tryRoute(queryText) else null
-            var responseText = ""
+            var responseText: String
             var sourceName = "CHAT_UI"
 
             if (confirmed != null) {
@@ -696,12 +366,9 @@ class ChatActivity : AppCompatActivity() {
                         val profileContext = analyzer.buildProfilePromptContext()
                         val fullPrompt = profileContext + queryText
                         val rawAnswer = if (client.supportsToolCalling() && imageUriString.isNullOrBlank()) {
-                            val agenticExecutor = com.myvu.client.ai.AgenticToolExecutor(this@ChatActivity, client)
-                            val agenticResult = agenticExecutor.execute(
-                                userQuery = fullPrompt,
-                                systemPrompt = basePrompt
-                            )
-                            agenticResult.finalAnswer
+                            AgenticToolExecutor(this@ChatActivity, client)
+                                .execute(userQuery = fullPrompt, systemPrompt = basePrompt)
+                                .finalAnswer
                         } else if (!imageUriString.isNullOrBlank()) {
                             val imageBytes = contentResolver.openInputStream(Uri.parse(imageUriString))?.use { it.readBytes() }
                             if (imageBytes != null && imageBytes.isNotEmpty()) {
@@ -715,12 +382,12 @@ class ChatActivity : AppCompatActivity() {
 
                         val processed = if (!client.supportsToolCalling()) {
                             val legacyProcessed = executor.processAndExecute(rawAnswer)
-                            com.myvu.client.skills.SkillExecutor.processAndExecute(this@ChatActivity, legacyProcessed)
+                            SkillExecutor.processAndExecute(this@ChatActivity, legacyProcessed)
                         } else {
                             rawAnswer
                         }
 
-                        responseText = if (processed.isNotBlank()) processed else (rawAnswer ?: "Respuesta vacía de la IA.")
+                        responseText = if (processed.isNotBlank()) processed else (rawAnswer.ifBlank { "Respuesta vacía de la IA." })
                         sourceName = provider.displayName
                     } catch (e: Exception) {
                         LogBus.error("ChatActivity -> Error querying AI", e)
@@ -739,75 +406,8 @@ class ChatActivity : AppCompatActivity() {
 
             withContext(Dispatchers.Main) {
                 if (!isFinishing && !isDestroyed) {
-                    progressChat.visibility = View.GONE
+                    isSending = false
                 }
-            }
-        }
-    }
-
-    private class ChatAdapter : RecyclerView.Adapter<ChatViewHolder>() {
-        private var items: List<ChatMessage> = emptyList()
-
-        fun submitList(newList: List<ChatMessage>) {
-            items = newList
-            notifyDataSetChanged()
-        }
-
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ChatViewHolder {
-            val v = LayoutInflater.from(parent.context).inflate(R.layout.item_chat_message, parent, false)
-            return ChatViewHolder(v)
-        }
-
-        override fun onBindViewHolder(holder: ChatViewHolder, position: Int) {
-            holder.bind(items[position])
-        }
-
-        override fun getItemCount(): Int = items.size
-    }
-
-    private class ChatViewHolder(itemView: View) : RecyclerView.ViewHolder(itemView) {
-        private val layMessageRoot: LinearLayout = itemView.findViewById(R.id.layMessageRoot)
-        private val layMessageRow: LinearLayout = itemView.findViewById(R.id.layMessageRow)
-        private val imgAiAvatar: ImageView = itemView.findViewById(R.id.imgAiAvatar)
-        private val bubbleContainer: LinearLayout = itemView.findViewById(R.id.bubbleContainer)
-        private val txtMessageContent: TextView = itemView.findViewById(R.id.txtMessageContent)
-        private val txtMessageTime: TextView = itemView.findViewById(R.id.txtMessageTime)
-        private val txtMessageSource: TextView = itemView.findViewById(R.id.txtMessageSource)
-        private val imgMessageAttached: ImageView = itemView.findViewById(R.id.imgMessageAttached)
-
-        fun bind(msg: ChatMessage) {
-            val context = itemView.context
-            txtMessageContent.text = msg.content
-            val timeStr = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(msg.timestamp))
-            txtMessageTime.text = timeStr
-            txtMessageSource.text = msg.actionResult ?: if (msg.direction == "USER") "Tú" else "Companion AI"
-
-            val isUser = "USER" == msg.direction
-            if (isUser) {
-                layMessageRoot.gravity = android.view.Gravity.END
-                layMessageRow.gravity = android.view.Gravity.END
-                imgAiAvatar.visibility = View.GONE
-                bubbleContainer.setBackgroundResource(R.drawable.bg_ios_bubble_user)
-                txtMessageContent.setTextColor(android.graphics.Color.WHITE)
-                txtMessageTime.setTextColor(android.graphics.Color.parseColor("#B3FFFFFF"))
-                txtMessageSource.setTextColor(android.graphics.Color.WHITE)
-            } else {
-                layMessageRoot.gravity = android.view.Gravity.START
-                layMessageRow.gravity = android.view.Gravity.START
-                imgAiAvatar.visibility = View.VISIBLE
-                bubbleContainer.setBackgroundResource(R.drawable.bg_ios_bubble_ai)
-                txtMessageContent.setTextColor(androidx.core.content.ContextCompat.getColor(context, R.color.ios_label))
-                txtMessageTime.setTextColor(androidx.core.content.ContextCompat.getColor(context, R.color.ios_secondary_label))
-                txtMessageSource.setTextColor(androidx.core.content.ContextCompat.getColor(context, R.color.ios_blue))
-            }
-
-            if (!msg.actionResult.isNullOrBlank() && (msg.actionResult.startsWith("content://") || msg.actionResult.startsWith("file://"))) {
-                imgMessageAttached.visibility = View.VISIBLE
-                try {
-                    imgMessageAttached.setImageURI(Uri.parse(msg.actionResult))
-                } catch (_: Exception) {}
-            } else {
-                imgMessageAttached.visibility = View.GONE
             }
         }
     }
@@ -815,5 +415,303 @@ class ChatActivity : AppCompatActivity() {
     companion object {
         const val EXTRA_AUTO_START_STT: String = "EXTRA_AUTO_START_STT"
         const val EXTRA_INITIAL_QUERY: String = "EXTRA_INITIAL_QUERY"
+    }
+}
+
+@Composable
+private fun ChatScreen(
+    messages: List<ChatMessage>,
+    inputText: String,
+    attachedImageUri: Uri?,
+    isSending: Boolean,
+    activeDeviceName: String?,
+    connectedCount: Int,
+    showSkillsDialog: Boolean,
+    showImageSourceDialog: Boolean,
+    onBack: () -> Unit,
+    onOpenDevices: () -> Unit,
+    onOpenSettings: () -> Unit,
+    onInputChange: (String) -> Unit,
+    onSend: () -> Unit,
+    onOpenImagePicker: () -> Unit,
+    onDismissImagePicker: () -> Unit,
+    onPickCamera: () -> Unit,
+    onPickGallery: () -> Unit,
+    onClearAttachment: () -> Unit,
+    onStartVoice: () -> Unit,
+    onOpenSkillsDialog: () -> Unit,
+    onDismissSkillsDialog: () -> Unit,
+    onInsertTemplate: (String) -> Unit,
+    onRunDailyBriefing: () -> Unit,
+    onOpenNotes: () -> Unit,
+    onOpenReminders: () -> Unit,
+    onStartMeetingRecorder: () -> Unit
+) {
+    val sem = MyvuTheme.colors
+    val listState = rememberLazyListState()
+
+    LaunchedEffect(messages.size) {
+        if (messages.isNotEmpty()) {
+            listState.animateScrollToItem(messages.lastIndex)
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            MyvuTopBar(
+                title = "Asistente IA",
+                subtitle = activeDeviceName?.let { "Conectado a $it" } ?: "Listo para ayudar",
+                onBack = onBack,
+                actions = {
+                    StatusPill(
+                        label = if (connectedCount > 0) "$connectedCount activo(s)" else "Sin gafas",
+                        dotColor = if (connectedCount > 0) sem.success else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.clickable(onClick = onOpenDevices).padding(end = 4.dp)
+                    )
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(Icons.Filled.Settings, contentDescription = "Ajustes")
+                    }
+                }
+            )
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(padding)
+                .imePadding()
+        ) {
+            // Barra compacta de acciones y habilidades rápidas
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                FilterChip(selected = false, onClick = onRunDailyBriefing, label = { Text("Resumen del día") })
+                FilterChip(selected = false, onClick = onOpenNotes, label = { Text("Notas") })
+                FilterChip(selected = false, onClick = onOpenReminders, label = { Text("Recordatorios") })
+                FilterChip(selected = false, onClick = onStartMeetingRecorder, label = { Text("Grabar reunión") })
+                FilterChip(selected = false, onClick = onOpenSkillsDialog, label = { Text("Habilidades") })
+                FilterChip(selected = false, onClick = { onInsertTemplate("Traduce al español: ") }, label = { Text("Traducir") })
+                FilterChip(selected = false, onClick = { onInsertTemplate("Llamar a ") }, label = { Text("Llamar") })
+                FilterChip(selected = false, onClick = { onInsertTemplate("Enviar WhatsApp a ") }, label = { Text("WhatsApp") })
+                FilterChip(selected = false, onClick = { onInsertTemplate("Clima en ") }, label = { Text("Clima") })
+                FilterChip(selected = false, onClick = { onInsertTemplate("Recordar en 30 minutos: ") }, label = { Text("Recordar") })
+            }
+
+            if (isSending) {
+                LinearProgressIndicator(Modifier.fillMaxWidth())
+            }
+
+            if (messages.isEmpty()) {
+                Column(Modifier.weight(1f).padding(16.dp), verticalArrangement = Arrangement.Center) {
+                    EmptyStateCard(
+                        title = "Asistente MYVU",
+                        subtitle = "Pregunta lo que necesites, adjunta una foto o toca un acceso rápido arriba.",
+                        iconRes = R.drawable.ic_sparkle
+                    )
+                }
+            } else {
+                LazyColumn(
+                    state = listState,
+                    modifier = Modifier.weight(1f).fillMaxWidth().padding(horizontal = 14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    items(messages, key = { it.id }) { msg ->
+                        ChatBubble(msg)
+                    }
+                    item { Spacer(Modifier.height(4.dp)) }
+                }
+            }
+
+            // Vista previa de imagen adjunta
+            if (attachedImageUri != null) {
+                Card(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        UriImagePreview(uriString = attachedImageUri.toString(), modifier = Modifier.size(48.dp).clip(RoundedCornerShape(8.dp)))
+                        Text("Imagen lista para enviar", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                        IconButton(onClick = onClearAttachment) {
+                            Icon(Icons.Filled.Close, contentDescription = "Quitar imagen")
+                        }
+                    }
+                }
+            }
+
+            // Barra de entrada inferior
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                IconButton(onClick = onOpenImagePicker) {
+                    Icon(Icons.Filled.Add, contentDescription = "Adjuntar imagen")
+                }
+                IconButton(onClick = onStartVoice) {
+                    Icon(painterResource(R.drawable.ic_mic), contentDescription = "Dictar por voz", modifier = Modifier.size(22.dp))
+                }
+                OutlinedTextField(
+                    value = inputText,
+                    onValueChange = { next ->
+                        if (next.contains('\n')) {
+                            val clean = next.replace("\n", "").trim()
+                            onInputChange(clean)
+                            if (clean.isNotBlank() || attachedImageUri != null) onSend()
+                        } else {
+                            onInputChange(next)
+                        }
+                    },
+                    placeholder = { Text("Escribe o dicta al agente...") },
+                    maxLines = 3,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(onSend = { onSend() }),
+                    shape = RoundedCornerShape(20.dp),
+                    modifier = Modifier.weight(1f)
+                )
+                FilledIconButton(
+                    enabled = !isSending && (inputText.isNotBlank() || attachedImageUri != null),
+                    onClick = onSend
+                ) {
+                    Icon(Icons.AutoMirrored.Filled.Send, contentDescription = "Enviar")
+                }
+            }
+        }
+    }
+
+    if (showImageSourceDialog) {
+        AlertDialog(
+            onDismissRequest = onDismissImagePicker,
+            title = { Text("Adjuntar imagen") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    TextButton(onClick = onPickCamera, modifier = Modifier.fillMaxWidth()) { Text("Tomar foto con cámara") }
+                    TextButton(onClick = onPickGallery, modifier = Modifier.fillMaxWidth()) { Text("Elegir de la galería") }
+                }
+            },
+            confirmButton = { TextButton(onClick = onDismissImagePicker) { Text("Cancelar") } }
+        )
+    }
+
+    if (showSkillsDialog) {
+        val skills = SkillRegistry.getAllSkills()
+        AlertDialog(
+            onDismissRequest = onDismissSkillsDialog,
+            title = { Text("Habilidades disponibles") },
+            text = {
+                if (skills.isEmpty()) {
+                    Text("No hay habilidades registradas.")
+                } else {
+                    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        skills.forEach { sk ->
+                            Card(
+                                modifier = Modifier.fillMaxWidth().clickable {
+                                    onDismissSkillsDialog()
+                                    onInsertTemplate("Usa la habilidad ${sk.id} para ")
+                                },
+                                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                            ) {
+                                Column(Modifier.padding(10.dp)) {
+                                    Text(sk.name, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.SemiBold)
+                                    Text(sk.description, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = onDismissSkillsDialog) { Text("Cerrar") } }
+        )
+    }
+}
+
+@Composable
+private fun ChatBubble(msg: ChatMessage) {
+    val isUser = msg.direction == "USER"
+    val timeStr = SimpleDateFormat("HH:mm", LocalLocale.current.platformLocale).format(Date(msg.timestamp))
+    val sourceLabel = msg.actionResult?.takeUnless {
+        it.startsWith("content://") || it.startsWith("file://")
+    } ?: if (isUser) "Tú" else "MYVU IA"
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start
+    ) {
+        Surface(
+            shape = RoundedCornerShape(16.dp),
+            color = if (isUser) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.surface,
+            tonalElevation = if (isUser) 0.dp else 1.dp,
+            modifier = Modifier.widthIn(max = 320.dp)
+        ) {
+            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (!msg.actionResult.isNullOrBlank() &&
+                    (msg.actionResult.startsWith("content://") || msg.actionResult.startsWith("file://"))
+                ) {
+                    UriImagePreview(
+                        uriString = msg.actionResult,
+                        modifier = Modifier.fillMaxWidth().height(160.dp).clip(RoundedCornerShape(10.dp))
+                    )
+                }
+                Text(
+                    text = msg.content,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = if (isUser) MaterialTheme.colorScheme.onPrimary else MaterialTheme.colorScheme.onSurface
+                )
+                Row(
+                    Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = sourceLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        color = if (isUser) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f)
+                        else MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = timeStr,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isUser) MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f)
+                        else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UriImagePreview(uriString: String, modifier: Modifier = Modifier) {
+    val ctx = LocalContext.current
+    val bitmap by produceState<Bitmap?>(initialValue = null, uriString) {
+        value = withContext(Dispatchers.IO) {
+            try {
+                ctx.contentResolver.openInputStream(Uri.parse(uriString))?.use { stream ->
+                    val opts = BitmapFactory.Options().apply { inSampleSize = 2 }
+                    BitmapFactory.decodeStream(stream, null, opts)
+                }
+            } catch (_: Exception) { null }
+        }
+    }
+    if (bitmap != null) {
+        Image(
+            bitmap = bitmap!!.asImageBitmap(),
+            contentDescription = "Imagen adjunta",
+            contentScale = ContentScale.Crop,
+            modifier = modifier
+        )
     }
 }

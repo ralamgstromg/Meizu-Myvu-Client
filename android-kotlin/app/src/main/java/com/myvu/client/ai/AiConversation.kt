@@ -6,10 +6,10 @@ import android.os.Looper
 import com.myvu.client.app.feature.AiProtocol
 import com.myvu.client.core.LogBus
 import com.myvu.client.core.Prefs
+import com.myvu.client.data.UserProfileAnalyzer
 import com.myvu.client.database.ReminderRepository
 import com.myvu.client.service.ConnectionState
 import com.myvu.client.service.MyvuService
-import com.myvu.client.data.UserProfileAnalyzer
 import kotlinx.coroutines.runBlocking
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -300,7 +300,7 @@ class AiConversation(
         if (usesAndroidSpeech && !isGlassesTrigger) {
             nativeSpeechSessionId = sessionId
             val started = androidSpeech.start(
-                Locale.getDefault().toLanguageTag(),
+                Prefs.userLocale(context).toLanguageTag(),
                 onPartial = { text ->
                     if (active && nativeSpeechSessionId == sessionId) {
                         sendNativePartial(sessionId, text)
@@ -358,7 +358,7 @@ class AiConversation(
                 String.format(
                     Locale.US,
                     "AI: no speech heard -- %d packets in (%d unreadable), sizes %s, " +
-                            "%d bytes decoded (%dms), peak energy %.0f vs threshold %.0f",
+                        "%d bytes decoded (%dms), peak energy %.0f vs threshold %.0f",
                     mic.packetCount(), mic.rejectedCount(), mic.observedSizes(),
                     decodedBytes,
                     decodedBytes / 2 * 1000 / Math.max(1, decoder.sampleRate()),
@@ -505,7 +505,7 @@ class AiConversation(
     private val memory = ConversationMemory()
 
     private fun buildContextPayload(): String {
-        val locale = Locale.getDefault()
+        val locale = Prefs.userLocale(context)
         val sdf = SimpleDateFormat("EEEE, d 'de' MMMM 'de' yyyy, HH:mm", locale)
         val currentDateTime = sdf.format(Date()).replaceFirstChar { if (it.isLowerCase()) it.titlecase(locale) else it.toString() }
         val conn = MyvuService.activeConnection()
@@ -532,6 +532,25 @@ class AiConversation(
     private val voiceRouter: VoiceActionRouter = VoiceActionRouter(context, actionExecutor)
 
     @Volatile private var lastQuestion: String = ""
+
+    private fun buildCandidateClients(primary: AiProvider, basePrompt: String): List<Pair<AiProvider, AiClient>> {
+        val list = mutableListOf<Pair<AiProvider, AiClient>>()
+        val ordered = listOf(primary) + AiProvider.entries.filter { it != primary }
+        for (p in ordered) {
+            val key = Prefs.aiApiKey(context, p.id)
+            val model = Prefs.aiModel(context, p.id)
+            val endpoint = Prefs.aiEndpoint(context, p.id)
+            var candidate = p.newClient(context, key, model, endpoint, basePrompt)
+            if (!candidate.supportsToolCalling()) {
+                val legacyPrompt = basePrompt + com.myvu.client.skills.SkillRegistry.buildSystemPromptAddendum()
+                candidate = p.newClient(context, key, model, endpoint, legacyPrompt)
+            }
+            if (candidate.isConfigured()) {
+                list.add(p to candidate)
+            }
+        }
+        return list
+    }
 
     private fun askAi(question: String) {
         lastQuestion = question
@@ -590,74 +609,87 @@ class AiConversation(
         }
 
         val aiProviderId = Prefs.aiProvider(context)
-        val provider = AiProvider.fromId(aiProviderId)
-        val apiKey = Prefs.aiApiKey(context, aiProviderId)
-        val model = Prefs.aiModel(context, aiProviderId)
-        val endpoint = Prefs.aiEndpoint(context, aiProviderId)
-        LogBus.log("AI_REQUEST_STARTED sessionId=$sessionId provider=$aiProviderId model='$model' endpoint='$endpoint' questionLength=${question.length}")
+        val primaryProvider = AiProvider.fromId(aiProviderId)
         val basePrompt = Prefs.systemPrompt(context)
-        var client = provider.newClient(context, apiKey, model, endpoint, basePrompt)
-        if (!client.supportsToolCalling()) {
-            val legacyPrompt = basePrompt + com.myvu.client.skills.SkillRegistry.buildSystemPromptAddendum()
-            client = provider.newClient(context, apiKey, model, endpoint, legacyPrompt)
-        }
-        if (!client.isConfigured()) {
+        val candidates = buildCandidateClients(primaryProvider, basePrompt)
+        if (candidates.isEmpty()) {
             LogBus.warn("$aiProviderId is not fully configured -- check Settings")
             deliverError("El agente no está configurado. Revisa los ajustes.")
             return
         }
+        LogBus.log("AI_REQUEST_STARTED sessionId=$sessionId provider=${candidates.first().first.id} fallbacks=${candidates.size - 1} questionLength=${question.length}")
         val turnSessionId = sessionId
         worker.execute {
             val contextPayload = buildContextPayload()
             val fullPrompt = contextPayload + question
             LogBus.log("AI prompt prepared sessionId=$turnSessionId contextLength=${contextPayload.length} questionLength=${question.length}")
 
-            if (client.supportsToolCalling()) {
-                val executor = AgenticToolExecutor(context, client)
-                try {
-                    val result = kotlinx.coroutines.runBlocking {
-                        executor.execute(
-                            userQuery = fullPrompt,
-                            systemPrompt = basePrompt
-                        )
+            var lastFailure: Exception? = null
+            for ((index, entry) in candidates.withIndex()) {
+                if (!active || turnSessionId != sessionId) {
+                    LogBus.log("AI: aborted fallback loop for abandoned turn $turnSessionId")
+                    return@execute
+                }
+                val (provider, client) = entry
+                if (index > 0) {
+                    LogBus.warn("AI fallback: switching to ${provider.id} after previous provider failed")
+                }
+
+                if (client.supportsToolCalling()) {
+                    val executor = AgenticToolExecutor(context, client)
+                    try {
+                        val result = kotlinx.coroutines.runBlocking {
+                            executor.execute(
+                                userQuery = fullPrompt,
+                                systemPrompt = basePrompt
+                            )
+                        }
+                        if (!result.failed) {
+                            LogBus.log("AI_AGENTIC_RESPONSE sessionId=$turnSessionId provider=${provider.id} turns=${result.totalTurns} actions=${result.executedActions.size}")
+                            main.post {
+                                if (!active || turnSessionId != sessionId) {
+                                    LogBus.log("AI: discarded agentic response from abandoned turn $turnSessionId")
+                                    return@post
+                                }
+                                deliverFinal(result.finalAnswer, AiResponse.Source.AI)
+                            }
+                            return@execute
+                        }
+                        LogBus.warn("${provider.id} tool-calling returned failure on turn 1; trying fallback/ask")
+                        if (index < candidates.size - 1) continue
+                    } catch (e: Exception) {
+                        LogBus.error("${provider.id} tool-calling request failed", e)
+                        lastFailure = e
+                        if (index < candidates.size - 1) continue
                     }
-                    LogBus.log("AI_AGENTIC_RESPONSE sessionId=$turnSessionId turns=${result.totalTurns} actions=${result.executedActions.size}")
+                }
+
+                try {
+                    val answer = client.ask(fullPrompt)
+                    LogBus.log("AI_RESPONSE_RECEIVED sessionId=$turnSessionId provider=${provider.id} answerLength=${answer.length}")
+                    // Skills may hit the network: run them here on the worker, never on the main thread.
+                    val skillProcessed = runSkills(answer)
                     main.post {
                         if (!active || turnSessionId != sessionId) {
-                            LogBus.log("AI: discarded agentic response from abandoned turn $turnSessionId")
+                            LogBus.log("AI: discarded response from abandoned turn $turnSessionId")
                             return@post
                         }
-                        deliverFinal(result.finalAnswer, AiResponse.Source.AI)
+                        deliver(answer, skillProcessed, turnSessionId)
                     }
                     return@execute
                 } catch (e: Exception) {
-                    LogBus.error("$aiProviderId tool-calling request failed, falling back to ask()", e)
+                    LogBus.error("${provider.id} request failed", e)
+                    lastFailure = e
                 }
             }
 
-            val answer: String?
-            try {
-                answer = client.ask(fullPrompt)
-            } catch (e: Exception) {
-                LogBus.error("$aiProviderId request failed", e)
-                main.post {
-                    if (!active || turnSessionId != sessionId) {
-                        LogBus.log("AI: discarded error from abandoned turn $turnSessionId")
-                        return@post
-                    }
-                    deliverError("No pude consultar el agente en este momento.")
-                }
-                return@execute
-            }
-            LogBus.log("AI_RESPONSE_RECEIVED sessionId=$turnSessionId answerLength=${answer.length}")
-            // Skills may hit the network: run them here on the worker, never on the main thread.
-            val skillProcessed = runSkills(answer)
+            LogBus.error("All AI providers failed (${candidates.size} tried)", lastFailure)
             main.post {
                 if (!active || turnSessionId != sessionId) {
-                    LogBus.log("AI: discarded response from abandoned turn $turnSessionId")
+                    LogBus.log("AI: discarded error from abandoned turn $turnSessionId")
                     return@post
                 }
-                deliver(answer, skillProcessed, turnSessionId)
+                deliverError("No pude consultar el agente en este momento.")
             }
         }
     }
@@ -712,7 +744,7 @@ class AiConversation(
         val processedAnswer = actionExecutor.processAndExecute(skillProcessed)
 
         val weatherAction = rawAnswer.contains("ACTION:WEATHER_REFRESH", ignoreCase = true) ||
-                parsed.actions.any { it.type == "weather_query" }
+            parsed.actions.any { it.type == "weather_query" }
 
         if (weatherAction) {
             pendingWeatherResponse = true
@@ -731,7 +763,7 @@ class AiConversation(
         }
 
         val searchAction = rawAnswer.contains("ACTION:SEARCH=", ignoreCase = true) ||
-                parsed.actions.any { it.type == "web_search" }
+            parsed.actions.any { it.type == "web_search" }
 
         if (searchAction) {
             val q = if (rawAnswer.contains("ACTION:SEARCH=", ignoreCase = true)) {
@@ -766,7 +798,9 @@ class AiConversation(
             try {
                 val json = org.json.JSONObject(candidate.trim())
                 candidate = json.optString("answer", json.optString("message", json.optString("response", "")))
-            } catch (_: Exception) {}
+            } catch (e: Exception) {
+                LogBus.trace("AiConversation: candidate is not JSON envelope: ${e.message}")
+            }
         }
 
         candidate = candidate.replace(Regex("\\[SKILL:\\s*[^\\]]+\\]"), "").trim()
@@ -875,7 +909,7 @@ class AiConversation(
         } finally {
             mic.stop()
             decoding = false
-            try { decoder.stop() } catch (_: Exception) {}
+            try { decoder.stop() } catch (e: Exception) { LogBus.trace("decoder.stop: ${e.message}") }
             main.removeCallbacks(silenceTimeout)
             main.removeCallbacks(utteranceCap)
             main.removeCallbacks(silenceWatchdog)
@@ -887,11 +921,11 @@ class AiConversation(
     private fun abandon() {
         active = false
         cancelPendingTool()
-        try { tts.stop() } catch (_: Exception) {}
+        try { tts.stop() } catch (e: Exception) { LogBus.trace("tts.stop: ${e.message}") }
         stopRequested = false
         mic.stop()
         decoding = false
-        try { decoder.stop() } catch (_: Exception) {}
+        try { decoder.stop() } catch (e: Exception) { LogBus.trace("decoder.stop: ${e.message}") }
         main.removeCallbacks(silenceTimeout)
         main.removeCallbacks(utteranceCap)
         main.removeCallbacks(silenceWatchdog)

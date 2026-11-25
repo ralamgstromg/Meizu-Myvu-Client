@@ -1,10 +1,15 @@
 package com.myvu.client.ui.home
 
+import androidx.annotation.DrawableRes
+import com.myvu.client.R
 import com.myvu.client.search.SearchIndex.Kind
 
 /** Pestañas de la pantalla principal. */
-enum class HomeTab(val label: String, val icon: String) {
-    TODAY("Hoy", "☀️"), LIBRARY("Biblioteca", "📚"), AGENT("Agente", "✨"), SETTINGS("Ajustes", "⚙️");
+enum class HomeTab(val label: String, val icon: String, @DrawableRes val iconRes: Int) {
+    TODAY("Hoy", "☀️", R.drawable.ic_ios_hub),
+    LIBRARY("Biblioteca", "📚", R.drawable.ic_note),
+    AGENT("Agente", "✨", R.drawable.ic_sparkle),
+    SETTINGS("Ajustes", "⚙️", R.drawable.ic_settings);
 
     companion object {
         fun fromName(name: String?): HomeTab = entries.firstOrNull { it.name == name } ?: TODAY

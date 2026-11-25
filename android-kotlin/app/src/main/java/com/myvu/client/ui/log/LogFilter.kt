@@ -7,7 +7,7 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** Una sola selección de filtro (antes eran chips y píldoras que se pisaban entre sí). */
+/** Filtro rápido predefinido (compatibilidad con tests y accesos). */
 enum class LogPreset(val label: String) {
     ALL("Todo"), ERRORS("Errores"), WARNINGS("Avisos"),
     GLASSES("Gafas"), BLUETOOTH("Bluetooth"), PHONE("Teléfono"), AI("IA");
@@ -23,11 +23,45 @@ enum class LogPreset(val label: String) {
     }
 }
 
-data class LogFilter(val preset: LogPreset = LogPreset.ALL, val query: String = "") {
-    val isActive: Boolean get() = preset != LogPreset.ALL || query.isNotBlank()
+/** Filtro independiente por fuente del evento. */
+enum class LogSourceFilter(val label: String, val source: DeviceSource?) {
+    ALL("Todas", null),
+    GLASSES("Gafas", DeviceSource.GLASSES),
+    BLUETOOTH("Bluetooth", DeviceSource.BLUETOOTH),
+    AI("IA", DeviceSource.AI),
+    SYSTEM("Sistema", DeviceSource.PHONE);
+
+    fun matches(e: LogEntry): Boolean = source == null || e.source == source ||
+        (this == SYSTEM && e.source == DeviceSource.ALL)
+}
+
+/** Filtro independiente por nivel/severidad del evento. */
+enum class LogLevelFilter(val label: String, val level: Int?) {
+    ALL("Todos", null),
+    ERROR("Errores", Log.ERROR),
+    WARN("Avisos", Log.WARN),
+    INFO("Info", Log.INFO),
+    DEBUG("Debug", Log.DEBUG);
+
+    fun matches(e: LogEntry): Boolean = level == null || e.level == level
+}
+
+data class LogFilter(
+    val preset: LogPreset = LogPreset.ALL,
+    val query: String = "",
+    val sourceFilter: LogSourceFilter = LogSourceFilter.ALL,
+    val levelFilter: LogLevelFilter = LogLevelFilter.ALL
+) {
+    val isActive: Boolean
+        get() = preset != LogPreset.ALL ||
+            sourceFilter != LogSourceFilter.ALL ||
+            levelFilter != LogLevelFilter.ALL ||
+            query.isNotBlank()
 
     fun matches(e: LogEntry): Boolean {
         if (!preset.matches(e)) return false
+        if (!sourceFilter.matches(e)) return false
+        if (!levelFilter.matches(e)) return false
         val q = query.trim().lowercase(Locale.ROOT)
         if (q.isEmpty()) return true
         return e.message.lowercase(Locale.ROOT).contains(q) ||
@@ -42,11 +76,21 @@ data class LogFilter(val preset: LogPreset = LogPreset.ALL, val query: String = 
 fun countsByPreset(entries: List<LogEntry>): Map<LogPreset, Int> =
     LogPreset.entries.associateWith { p -> entries.count(p::matches) }
 
+fun countsBySource(entries: List<LogEntry>): Map<LogSourceFilter, Int> =
+    LogSourceFilter.entries.associateWith { s -> entries.count(s::matches) }
+
+fun countsByLevel(entries: List<LogEntry>): Map<LogLevelFilter, Int> =
+    LogLevelFilter.entries.associateWith { l -> entries.count(l::matches) }
+
 /** Texto exportable del registro para soporte. Las trazas de crash se añaden aparte (vienen de archivos). */
 object LogExport {
     private fun stamp() = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.US)
 
-    fun build(entries: List<LogEntry>, now: Long = System.currentTimeMillis(), crashSections: List<Pair<String, String>> = emptyList()): String {
+    fun build(
+        entries: List<LogEntry>,
+        now: Long = System.currentTimeMillis(),
+        crashSections: List<Pair<String, String>> = emptyList()
+    ): String {
         val fmt = stamp()
         return buildString {
             append("=== MYVU CLIENT - REGISTRO DE ACTIVIDAD ===\n")

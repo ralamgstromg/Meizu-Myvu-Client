@@ -15,11 +15,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -33,6 +29,7 @@ import com.myvu.client.core.ServiceKeepAliveHelper
 import com.myvu.client.health.HealthService
 import com.myvu.client.service.MirrorNotificationListener
 import com.myvu.client.ui.chat.ChatActivity
+import com.myvu.client.ui.components.MyvuTopBar
 import com.myvu.client.ui.panel.GlassPanelContent
 import com.myvu.client.ui.panel.GlassPanelViewModel
 import com.myvu.client.ui.panel.PairingOverlay
@@ -41,14 +38,12 @@ import com.myvu.client.ui.panel.PanelRules
 import com.myvu.client.ui.theme.MyvuTheme
 
 /**
- * Panel de las gafas (antes una pantalla XML de ~1700 líneas). Se mantiene el nombre porque lo abren el
- * PendingIntent de la notificación del servicio y otras pantallas; la lógica está en [GlassPanelViewModel].
+ * Panel de las gafas MYVU: estado BLE/relay, controles rápidos y enlace directo con las pantallas clave.
  */
 class ConnectActivity : AppCompatActivity() {
 
     private val viewModel: GlassPanelViewModel by viewModels()
 
-    @OptIn(ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         LockScreenHelper.setupShowWhenLocked(this)
@@ -86,9 +81,10 @@ class ConnectActivity : AppCompatActivity() {
                 Box(Modifier.fillMaxSize()) {
                     Scaffold(
                         topBar = {
-                            TopAppBar(
-                                title = { Text("Gafas MYVU") },
-                                navigationIcon = { TextButton(onClick = { finish() }) { Text("‹ Atrás") } }
+                            MyvuTopBar(
+                                title = "Panel Gafas MYVU",
+                                subtitle = PanelRules.describe(state.connection),
+                                onBack = { finish() }
                             )
                         }
                     ) { padding ->
@@ -110,7 +106,6 @@ class ConnectActivity : AppCompatActivity() {
         }
     }
 
-    /** Permisos que el panel pide al abrir (los mismos de antes) para voz, avisos, contactos y salud. */
     private fun missingPermissions(): List<String> {
         val wanted = buildList {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) { add(Manifest.permission.BLUETOOTH_CONNECT); add(Manifest.permission.BLUETOOTH_SCAN) }

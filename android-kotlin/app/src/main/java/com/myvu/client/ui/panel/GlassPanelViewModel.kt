@@ -2,7 +2,6 @@ package com.myvu.client.ui.panel
 
 import android.app.Application
 import android.content.ComponentName
-import android.content.Context
 import android.content.Intent
 import android.content.ServiceConnection
 import android.os.IBinder
@@ -15,6 +14,7 @@ import com.myvu.client.core.GlassesConfig
 import com.myvu.client.core.LogBus
 import com.myvu.client.core.Prefs
 import com.myvu.client.core.TotalDisconnectHelper
+import com.myvu.client.core.errors.AppError
 import com.myvu.client.data.BluetoothDeviceEntity
 import com.myvu.client.data.BluetoothDeviceType
 import com.myvu.client.data.DeviceNotificationMode
@@ -36,6 +36,7 @@ import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -44,6 +45,7 @@ data class RecentItem(val title: String, val detail: String)
 
 data class PanelUiState(
     val connection: ConnectionState = ConnectionState.IDLE,
+    val lastError: AppError? = null,
     val battery: Int? = null,
     val glassesInfo: String? = null,
     val mac: String = "",
@@ -106,7 +108,7 @@ class GlassPanelViewModel(app: Application) : AndroidViewModel(app) {
                 observe(conn)
                 if (conn.state() == ConnectionState.READY && conn.glassesInfo()?.battery == null) conn.queryBatteryInfo()
             } else {
-                _state.update { it.copy(connection = ConnectionState.IDLE) }
+                _state.update { it.copy(connection = ConnectionState.IDLE, lastError = null) }
             }
         }
 
@@ -119,10 +121,15 @@ class GlassPanelViewModel(app: Application) : AndroidViewModel(app) {
     private fun observe(conn: ConnectionManager) {
         stateJob?.cancel()
         stateJob = viewModelScope.launch {
-            conn.stateFlow.collect { s ->
+            combine(conn.stateFlow, conn.lastErrorFlow) { s, err -> s to err }.collect { (s, err) ->
                 val info = conn.glassesInfo()
                 _state.update {
-                    it.copy(connection = s, battery = info?.battery, glassesInfo = if (s == ConnectionState.READY) info?.toString() else null)
+                    it.copy(
+                        connection = s,
+                        lastError = err,
+                        battery = info?.battery,
+                        glassesInfo = if (s == ConnectionState.READY) info?.toString() else null
+                    )
                 }
             }
         }
@@ -172,7 +179,7 @@ class GlassPanelViewModel(app: Application) : AndroidViewModel(app) {
             val reminders = withContext(Dispatchers.IO) {
                 ReminderRepository(ctx).getPendingReminders().filter { it.triggerAt > System.currentTimeMillis() }.take(2)
             }
-            val dateFmt = java.text.SimpleDateFormat("dd/MM HH:mm", java.util.Locale.getDefault())
+            val dateFmt = java.text.SimpleDateFormat("dd/MM HH:mm", Prefs.userLocale(ctx))
             _state.update {
                 it.copy(
                     notes = notes.map { n ->
@@ -202,9 +209,14 @@ class GlassPanelViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setMac(value: String) = _state.update { it.copy(mac = value) }
 
+    fun retryConnection() {
+        service?.connection()?.clearLastError()
+        connect()
+    }
+
     fun connect() {
         Prefs.setAutoReconnectEnabled(ctx, true)
-        _state.update { it.copy(masterService = true) }
+        _state.update { it.copy(masterService = true, lastError = null) }
         viewModelScope.launch {
             val primary = BluetoothDeviceManager.getInstance(ctx).getPrimaryDevice()
             val input = PanelRules.parseMac(_state.value.mac)
@@ -223,7 +235,11 @@ class GlassPanelViewModel(app: Application) : AndroidViewModel(app) {
             val mac = (input as? MacInput.Valid)?.mac ?: ""
             Prefs.setTargetMac(ctx, mac)
             ContextCompat.startForegroundService(
-                ctx, Intent(ctx, MyvuService::class.java).setAction(MyvuService.ACTION_START).putExtra(MyvuService.EXTRA_MAC, mac)
+                ctx,
+                Intent(ctx, MyvuService::class.java)
+                    .setAction(MyvuService.ACTION_START)
+                    .putExtra(MyvuService.EXTRA_MAC, mac)
+                    .putExtra(MyvuService.EXTRA_USER_INITIATED, true)
             )
             _events.tryEmit(PanelEvent.RequestDozeExemption)
             bind()
@@ -233,7 +249,7 @@ class GlassPanelViewModel(app: Application) : AndroidViewModel(app) {
 
     fun disconnect() {
         _state.update { it.copy(masterService = false, pairing = false) }
-        TotalDisconnectHelper.performTotalDisconnect(ctx) { _state.update { it.copy(connection = ConnectionState.IDLE) } }
+        TotalDisconnectHelper.performTotalDisconnect(ctx) { _state.update { it.copy(connection = ConnectionState.IDLE, lastError = null) } }
     }
 
     fun setMasterService(on: Boolean) {

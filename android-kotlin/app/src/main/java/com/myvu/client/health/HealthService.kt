@@ -13,14 +13,13 @@ import androidx.core.content.ContextCompat
 import com.myvu.client.core.LogBus
 import com.myvu.client.service.MirrorNotificationListener
 import java.text.SimpleDateFormat
-import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
 
 /**
  * Service and repository for health and wellness metrics:
- * - Hardware step counter (Sensor.TYPE_STEP_COUNTER & STEP_DETECTOR)
+ * - Hardware step counter (Sensor.TYPE_STEP_COUNTER & STEP_DETECTOR), active only when devices are connected
  * - Daily steps & distance / active calories calculation
  * - Stress level tracking & status evaluation (0-100 score)
  * - Heart rate (BPM) & Sleep stats
@@ -32,7 +31,9 @@ class HealthService(context: Context) : SensorEventListener {
     private val prefs: SharedPreferences = this.context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     private val sensorManager = this.context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
 
-    private var isSensorRegistered = false
+    @Volatile
+    var isSensorRegistered = false
+        private set
 
     companion object {
         private const val PREFS_NAME = "myvu_health_prefs"
@@ -54,11 +55,22 @@ class HealthService(context: Context) : SensorEventListener {
                 instance ?: HealthService(context).also { instance = it }
             }
         }
+
+        /**
+         * Registra sensores hardware únicamente cuando hay al menos un dispositivo conectado;
+         * cuando hay 0 dispositivos conectados, desregistra sin instanciar el servicio si no existía.
+         */
+        fun syncWithConnectedDevices(context: Context, hasConnectedDevice: Boolean) {
+            if (hasConnectedDevice) {
+                getInstance(context).registerHardwareSensor()
+            } else {
+                instance?.unregisterHardwareSensor()
+            }
+        }
     }
 
     init {
         checkAndResetDailyBaseline()
-        registerHardwareSensor()
     }
 
     fun hasActivityRecognitionPermission(): Boolean {
@@ -121,10 +133,11 @@ class HealthService(context: Context) : SensorEventListener {
     }
 
     fun unregisterHardwareSensor() {
+        if (!isSensorRegistered) return
         try {
             sensorManager?.unregisterListener(this)
             isSensorRegistered = false
-            LogBus.log("HealthService -> Hardware step sensors unregistered")
+            LogBus.log("HealthService -> Hardware step sensors unregistered (idle/no connected devices)")
         } catch (e: Exception) {
             LogBus.warn("HealthService -> Error unregistering step sensor: ${e.message}")
         }

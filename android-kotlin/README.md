@@ -1,37 +1,42 @@
 # Meizu Myvu Client — Android Kotlin
 
-[![Kotlin Version](https://img.shields.io/badge/Kotlin-2.1.10-blue.svg)](https://kotlinlang.org/)
-[![Android API](https://img.shields.io/badge/API-26%2B%20%28Target%2035%29-green.svg)](https://developer.android.com/)
+[![Kotlin Version](https://img.shields.io/badge/Kotlin-2.4.21-blue.svg)](https://kotlinlang.org/)
+[![Android API](https://img.shields.io/badge/API-26%2B%20%28Target%2036%20%7C%20Compile%2037%29-green.svg)](https://developer.android.com/)
 [![Material Design](https://img.shields.io/badge/Material-3-purple.svg)](https://m3.material.io/)
 [![License](https://img.shields.io/badge/License-Apache%202.0-blue.svg)](LICENSE)
 
-Cliente complementario nativo en Android (Kotlin) para gafas de realidad aumentada (AR) **Meizu Myvu Smart Glasses**. Permite sincronización bidireccional mediante Bluetooth SPP y BLE, visualización de notificaciones en el HUD, teleprompter de navegación, reporte del clima, grabación de voz, gestión de notas/recordatorios y asistente de inteligencia artificial (local con endpoints compatibles OpenAI/LiteLLM y en la nube con Gemini Live).
+Cliente complementario nativo en Android (Kotlin) para gafas de realidad aumentada (AR) **Meizu Myvu Smart Glasses**. Permite sincronización bidireccional mediante Bluetooth SPP y BLE, visualización de notificaciones en el HUD, traducción en vivo al HUD, teleprompter de navegación, reporte del clima, grabación de voz, gestión de notas/recordatorios y asistente de inteligencia artificial (local con endpoints compatibles OpenAI/LiteLLM y en la nube con OpenAI, Claude y Gemini Live).
 
 ---
 
 ## 🌟 Características Principales
 
-- **Conectividad Dual Bluetooth**:
-  - Enlace de alta velocidad **Bluetooth SPP (RFCOMM)** para transmisión de paquetes binarios de pantalla HUD y audio.
-  - Soporte **BLE (Bluetooth Low Energy)** para telemetría de baja energía (batería, estados de conexión).
-  - Servicio en primer plano persistente (`MyvuService`) con reconexión automática resiliente.
+- **Conectividad Dual Bluetooth, Estabilidad BLE y Ahorro de Batería**:
+  - Enlace de alta velocidad **Bluetooth SPP (RFCOMM)** bajo demanda (`isRelayFeatureActive`) para transmisión de paquetes binarios de pantalla HUD y audio, sin despertar innecesariamente el servidor SPP cuando no hay funciones relay activas.
+  - Soporte **BLE (Bluetooth Low Energy)** endurecido frente a desconexiones aleatorias: recuperación automática de errores GATT transitorios (`133` y `147`), propagación de fallos en `GattQueue` (evitando bloqueos silenciosos de suscripciones `0x2022` y del `BleHeartbeat`), validación activa de enlace en `BleHeartbeat`, supresión de falsos callbacks `STATE_DISCONNECTED` tras `close()` y aislamiento de `ACTION_ACL_DISCONNECTED` clásico cuando la sesión BLE sigue `READY`.
+  - Arranque Bluetooth sin colisiones de radio: handshake BLE + ráfaga inicial en `CONNECTION_PRIORITY_BALANCED`, conexión clásica HFP/A2DP diferida tras `AUDIO_CONNECT_DELAY_MS` (`1200ms`), transición automática a `CONNECTION_PRIORITY_LOW_POWER` tras estabilización (`6s`) y caché de prioridad solicitada en `BleTransport`.
+  - Escaneo BLE filtrado por UUIDs `0x0bd3`/`0x0bd1` o MAC conocida en modo `LOW_POWER` (y `LOW_LATENCY` solo durante emparejamiento inicial) con escaneo pasivo vía `PendingIntent` (`PassiveBleScanReceiver`) que suspende el sondeo activo periódico al estabilizar el modo espera.
+  - Reacción nativa a `BluetoothAdapter.ACTION_STATE_CHANGED` (`STATE_OFF` entra en reposo de consumo cero y `STATE_ON` retoma conexión) y **Consumo Cero sin Dispositivos Conectados**: `HealthService` (podómetro hardware), `ContextualHudWorker`, `MediaSession`, proxies HFP/A2DP (`AudioProfiles`) y `TextToSpeechHelper` permanecen inactivos hasta que exista un dispositivo conectado, además de watchdog WorkManager cada `60 min` con guardia de Bluetooth encendido.
+  - Servicio en primer plano persistente Android 15/16 (`MyvuService` con tipos `connectedDevice` + `microphone`, manejo de `onTimeout` y `ForegroundServiceStartNotAllowedException`), watchdog basado en `WorkManager`, errores accionables en UI (`AppError` con botón **Reintentar** en Hoy y Panel de Gafas) y diagnóstico de fallos en almacenamiento interno (`CrashReporter`).
 
 - **Proyección en el HUD de las Gafas**:
   - **Espejo de Notificaciones**: Notificaciones de Android enviadas en tiempo real mediante `MirrorNotificationListener`.
-  - **Teleprompter y Navegación**: Indicaciones paso a paso en pantalla HUD.
+  - **Teleprompter, Traducción y Navegación**: Indicaciones paso a paso y traducción en vivo al HUD (`TranslationSession` vía IA configurada con fallback HTTP) en bloques legibles de hasta 80 caracteres.
   - **Clima y Hora**: Sincronización automática de condiciones meteorológicas locales.
 
-- **Inteligencia Artificial y Capacidad Agéntica**:
-  - **Gemini + LiteLLM con Native Tool Calling**: Ejecución autónoma de herramientas del sistema mediante Function Calling directo en `/v1/chat/completions`.
-  - **Bucle Agéntico ReAct**: Orquestador multi-paso (`AgenticToolExecutor`) para resolver tareas complejas consultando herramientas y sintetizando la respuesta para las gafas.
-  - **Salidas Estructuradas (JSON Mode)**: Análisis 100% estricto de notas y reuniones con `response_format: json_object`.
-  - **IA Local / Self-Hosted**: Inferencia local o en red privada mediante endpoints compatibles con OpenAI / LiteLLM (`LocalAiClient`).
-  - **IA en la Nube**: Streaming conversacional con **Gemini Live**.
-  - **Notas de Voz y Grabación**: Grabador integrado con análisis y transcripción (`VoiceRecorderActivity`).
+- **Inteligencia Artificial por Micro-Tareas y Agente Proactivo**:
+  - **Pipeline de Micro-Tareas para Modelos Pequeños/Locales (`ai/pipeline/`)**: `SmallModelTaskPipeline`, `TextChunker`, `AudioChunker` y `TranscriptMerger` reemplazan prompts monolíticos y truncamientos ciegos en `NoteAiProcessor`, `MeetingAiProcessor`, STT, TTS y traducción:
+    - **Notas y Reuniones (Map -> Tree-Reduce -> Unify)**: extracción visual opcional, diarización por fragmentos, extracción de puntos clave y tareas por chunk (`~1800` chars con solapamiento), reducción jerárquica (Tree-Reduce), deduplicación determinista de tareas, mapa mental Mermaid y etiquetas.
+    - **STT por Fragmentos**: `AudioChunker` + `OpenAiTranscriptionClient` / `WhisperLocalClient` dividen audios PCM largos en ventanas con solapamiento y `TranscriptMerger` elimina solapamientos en bordes respetando `Prefs.userLocale` y TLS configurable (`Prefs.ignoreSsl`).
+    - **TTS en Streaming Fragmentado**: `HttpTtsClient` + `TtsPlayer` y `TextToSpeechHelper` dividen respuestas largas por oraciones (`<= 360` / `<= 240` chars) con prefetch de fragmentos y ciclo único de audio ducking.
+    - **Traducción por Micro-Lotes**: `TranslationSession.translateAndPush` traduce en bloques de oraciones (`<= 450` chars) con contexto mínimo antes de paginar en `HudMessageQueue`.
+  - **Agente Proactivo y Planificación Real**: `ContextualHudEngine` + `TodayScreen` generan tarjetas accionables (reuniones próximas `<30 min`, recordatorios vencidos y resumen del día); `ReminderTimeParser` soporta fechas naturales/12h/24h con reporte de fallback y `SmartAgendaPlannerHandler` calcula huecos libres reales y conflictos sobre `CalendarContract`.
+  - **Tool Calling Nativo Multi-Proveedor**: Function Calling nativo en **OpenAI / LiteLLM / Local AI**, **Anthropic Claude** y **Gemini**, con poda de herramientas enfocada (`pruneToolsForQuery`) y fallback automático en `AiConversation`.
+  - **Notas de Voz y Grabación**: Grabador integrado Compose con forma de onda en tiempo real y análisis chunked (`VoiceRecorderActivity` + `RecordingDetailActivity`).
 
 - **Motor Modular de Habilidades (Skills Engine)**:
   - Sistema extensible de plugins definido por manifiestos `SKILL.md`.
-  - 30 habilidades nativas expuestas dinámicamente como herramientas OpenAI/Gemini Schema (`SkillToolConverter`) listas para interactuar con el entorno (llamadas, calendario, WhatsApp, Telegram, calculadora, traducción, OCR, navegación HUD, etc.).
+  - 30 habilidades nativas expuestas dinámicamente como herramientas OpenAI/Claude/Gemini Schema (`SkillToolConverter`) listas para interactuar con el entorno (llamadas, calendario, WhatsApp, Telegram, calculadora, traducción, OCR, navegación HUD, etc.).
 
 - **Botón Físico y Gestos Táctiles de Patillas ("Patas")**:
   - **Botón Físico de la Montura Inmutable**: Dedicado 100% y de forma fija al flujo de reconocimiento de voz **STT -> Modelo de IA configurado** (`ai().onTrigger(code)`), sin interceptación ni retrasos.
@@ -49,16 +54,10 @@ Cliente complementario nativo en Android (Kotlin) para gafas de realidad aumenta
   - **Blindaje del Nombre de Pila**: Descarta de inmediato contactos que solo compartan el apellido (ej: `"Denis Castro"` para `"Matias Castro"`), previniendo desvíos accidentales de llamadas o mensajes.
   - **Fallback Semántico**: Mapeo inteligente de diminutivos y alias en español (`"mati"` $\leftrightarrow$ `"matias"`, `"juanca"` $\leftrightarrow$ `"juan carlos"`), parentescos familiares (`"papa"` $\leftrightarrow$ `"padre"`, `"hijo"`) y tolerancia fonética.
 
-- **Rediseño Integral iOS Cupertino Pro Native & Modo Claro / Oscuro**:
-  - **Identidad Gráfica y Launcher Adaptativo (`ic_launcher_hub`)**: Nuevo icono continuo squircle que fusiona el visor HUD holográfico AR, las ondas de sonido de auriculares, la estrella de asistencia neural de 4 puntas y la telemetría de wearables sobre gradiente Cupertino Azul/Índigo (`#007AFF` a `#5856D6`).
-  - **Soporte Completo y Dinámico de Modo Claro / Modo Oscuro**: Paleta semántica estricta (`ios_system_bg`, `ios_card_bg`, `ios_label`, etc.) con reinflación instantánea sin retrasos mediante recreación limpia de ciclo de vida (`recreate()`), soporte nativo en `AndroidManifest.xml` (eliminado `|uiMode` de `configChanges`) y adaptación dinámica del contraste de la barra de estado y de navegación en `EdgeToEdgeHelper`.
-  - **Companion Hub (`ChatActivity`)**:
-    - Cabecera desahogada con título y subtítulo elípticos, estado en vivo y botones compactos sin colisiones ni recortes.
-    - Carrusel horizontal de **Widgets de Wearables** con ancho ampliado de 205dp (Gafas AR con telemetría MicroOLED y Auriculares con gestos y monitoreo de batería).
-    - Píldoras de acción rápida con insets normalizados (`android:insetTop="0dp"`, `android:insetBottom="0dp"`) que impiden desplazamientos y recortes de texto.
-    - Stream de conversación estilo **iMessage** con esquinas asimétricas ergonómicas y avatar de IA.
-    - Barra de entrada flotante con botones circulares para cámara, dictado por voz y envío.
-    - Barra de navegación inferior **Cupertino de 5 pestañas** (Hub, Equipos, AR HUD, Traducir, Notas) con insets seguros que elevan la interfaz por encima de la barra de gestos de Android.
+- **Interfaz 100% Jetpack Compose + `MyvuTheme` & Componentes Unificados**:
+  - **Identidad Gráfica y Launcher Adaptativo (`ic_launcher_hub`)**: Icono continuo squircle sobre gradiente Cupertino Azul/Índigo (`#007AFF` a `#5856D6`).
+  - **Design System Unificado (`MyvuTheme` + `MyvuComponents`)**: Tokens semánticos Light/Dark (`success`, `warning`, `danger`, `info`, `surfaceSubtle`), barra superior vectorial unificada (`MyvuTopBar`), `MyvuSearchField`, `StatusPill`, `SeverityBadge`, `ActionBanner`, `ProgressBanner` y `EmptyStateCard`.
+  - **Cero Pantallas XML Legadas**: Migración completa de todas las pantallas (`HomeActivity`, `ChatActivity`, `NotesActivity`, `NoteDetailActivity`, `VoiceRecorderActivity`, `RecordingDetailActivity`, `TrackpadActivity`, `GoogleOAuthActivity`, `DevicesActivity`, `ConnectActivity`, `SettingsActivity`, `ActivityLogActivity`, `PermissionsActivity` y ajustes por dispositivo) a Jetpack Compose con `enableEdgeToEdge()`, eliminando 21 layouts/menús XML y controladores obsoletos.
 
 - **Plataforma Universal de Agente IA para Dispositivos Bluetooth**:
   - **Soporte Multi-Dispositivo**: Compatible con Gafas Inteligentes AR (MYVU), Auriculares / Audífonos Bluetooth (TWS, diadema, in-ear) y Wearables genéricos.
@@ -78,10 +77,10 @@ Cliente complementario nativo en Android (Kotlin) para gafas de realidad aumenta
       - Guardado y lectura 100% confiables: restauración exacta de spinners y controles al reabrir la pantalla gracias al mapeo canónico de acciones y creación automática de entidades en Room.
     - **Auriculares Bluetooth (`HeadphoneSettingsActivity`)**: Personalización de 1, 2 y 3 toques, pulsación larga, selección entre el **Agente de Voz Aura (STT + API)** o asistentes externos (Gemini, Gemini Live, Asistente de teléfono), síntesis de voz (TTS), lectura automática de notificaciones y **toggle independiente de escucha activa / diálogo continuo**. Aislado 100% de la entidad de las gafas en Room DB, con fallback a dispositivos de audio del sistema y persistencia inmediata.
     - **Ajustes Globales Centralizados (`SettingsActivity`)**: Conserva de forma estrictamente limpia los parámetros generales del sistema (modelos y endpoints de IA, STT, TTS, telemetría climática, copias de seguridad en la nube, perfil de usuario, logs y auto-bloqueo tras acciones). Todos los parámetros exclusivos del visor y hardware de las gafas fueron migrados a su interfaz propia.
-  - **Interruptor Maestro de Servicios en Segundo Plano (`swMasterService` / `swSettingsMasterService`)**: Switch Material 3 presente tanto en el Dashboard de Gafas como en Ajustes Generales que permite activar o suspender globalmente la ejecución de servicios en segundo plano (`MyvuService`, alarmas de watchdog y bucles de reintento de conexión Bluetooth) con un solo toque, ahorrando batería y evitando consumos innecesarios cuando no se usen los dispositivos.
+  - **Interruptor Maestro de Servicios en Segundo Plano (`swMasterService` / `swSettingsMasterService`)**: Switch Material 3 presente tanto en el Dashboard de Gafas como en Ajustes Generales que permite activar o suspender globalmente la ejecución de servicios en segundo plano (`MyvuService`, watchdog en `WorkManager` y bucles de reintento de conexión Bluetooth) con un solo toque, ahorrando batería y evitando consumos innecesarios cuando no se usen los dispositivos.
   - **Garantía de IA 100% Autónoma (Standalone)**: Todas las funcionalidades de Inteligencia Artificial (Chat Aura con modelos locales/cloud, Libreta de Notas IA, Grabadora de Reuniones, Recordatorios y Resumen del Día "Mi Día") funcionan de manera autónoma directamente en el teléfono sin requerir gafas ni audífonos Bluetooth conectados, contando con acceso directo en el Dashboard (`btnOpenAiChat`) y en la barra superior del Chat.
-  - **Desconexión Total Unificada (`TotalDisconnectHelper`)**: Botón universal de desconexión completa en Dashboard, menú lateral y panel de dispositivos que inactiva al 100% todos los servicios en segundo plano (`MyvuService`), cancela reconexión automática y watchdogs, libera canales de audio SCO, apaga sensores de salud y marca todos los periféricos en Room DB como desconectados.
-  - **Protección Activa contra Fugas de Batería y Conexiones**: **Escucha activa deshabilitada por defecto en todos los dispositivos** (`activeListeningEnabled = false`) para evitar drenaje continuo del micrófono y DSP (~16.5%/h) con control individual por dispositivo; **supresión definitiva del bucle ping-pong RFCOMM** con cooldown inteligente de 15s (`SPP_COOLDOWN_MS`) y filtro anti-ráfagas ante peticiones pasivas `CMD_SPP_SERVER_REQUEST_CONNECT` (71/72) de Flyme XR; **RFCOMM estrictamente bajo demanda (`isRelayFeatureActive`)**, manteniendo el radio Bluetooth Classic (BR/EDR) suspendido cuando no se usa Trackpad o grabación de audio IA para permitir que el SoC de las gafas entre en Deep Sleep; **modo pasivo de ultra bajo consumo en `RelaySupervisor`**, respetando `sppServerSuspended` ante despertares no forzados (`wake(force = false)`); **entrega inmediata de notificaciones con latencia <50ms** vía canal BLE cuando el relay no está activo; **VAD adaptativo dinámico y watchdog de silencio** que finalizan la elocución a 1.2s del cese de voz (evitando esperar 20s); supresión de re-bursts cíclicos de inicialización en RFCOMM; watchdog automático de 5 minutos en canales de audio Bluetooth SCO para Gemini Live; receptor de pantalla apagada (`ACTION_SCREEN_OFF`) que suspende radios y libera canales de audio; timeout de seguridad de 12 segundos para búsquedas Bluetooth y apagado limpio de ejecutores en segundo plano.
+  - **Desconexión Total Unificada (`TotalDisconnectHelper`)**: Botón universal de desconexión completa en Dashboard, menú lateral y panel de dispositivos que inactiva al 100% todos los servicios en segundo plano (`MyvuService`), cancela reconexión automática, escaneo pasivo, `ContextualHudWorker` y watchdog, libera canales de audio SCO y `MediaSession`, detiene `TextToSpeechHelper`, apaga sensores de salud y marca todos los periféricos en Room DB como desconectados.
+  - **Protección Activa contra Fugas de Batería y Conexiones**: **Escucha activa deshabilitada por defecto en todos los dispositivos** (`activeListeningEnabled = false`) para evitar drenaje continuo del micrófono y DSP (~16.5%/h) con control individual por dispositivo; **supresión definitiva del bucle ping-pong RFCOMM** con cooldown inteligente de 15s (`SPP_COOLDOWN_MS`) y filtro anti-ráfagas ante peticiones pasivas `CMD_SPP_SERVER_REQUEST_CONNECT` (71/72) de Flyme XR; **RFCOMM estrictamente bajo demanda (`isRelayFeatureActive`)**, manteniendo el radio Bluetooth Classic (BR/EDR) suspendido cuando no se usa Trackpad o grabación de audio IA para permitir que el SoC de las gafas entre en Deep Sleep; **modo pasivo de ultra bajo consumo en `RelaySupervisor`**, respetando `sppServerSuspended` ante despertares no forzados (`wake(force = false)`); **entrega inmediata de notificaciones con latencia <50ms** vía canal BLE cuando el relay no está activo; **perfil cero en reposo sin dispositivos conectados** (`HealthService`, `ContextualHudWorker`, `MediaSession`, proxies HFP/A2DP y TTS completamente desactivados cuando no hay conexión activa); **VAD adaptativo dinámico y watchdog de silencio** que finalizan la elocución a 1.2s del cese de voz (evitando esperar 20s); supresión de re-bursts cíclicos de inicialización en RFCOMM; watchdog automático de 5 minutos en canales de audio Bluetooth SCO para Gemini Live; receptor de pantalla apagada (`ACTION_SCREEN_OFF`) que suspende radios y libera canales de audio; timeout de seguridad de 12 segundos para búsquedas Bluetooth y apagado limpio de ejecutores en segundo plano.
   - **Configuración Aislada y Persistente en Room (`BluetoothDeviceEntity`)**: Cada dispositivo guarda de manera independiente sus capacidades y asociaciones de gestos.
   - **Gestos Táctiles Personalizables para Auriculares (`HeadphoneGestureManager`)**: Mapea 1 toque, 2 toques, 3 toques y pulsación larga en auriculares Bluetooth para ejecutar:
     - **Agente de Voz Aura (STT + API)** con transcripción inmediata y respuesta hablada directa en el auricular vía TTS.
@@ -105,32 +104,11 @@ Cliente complementario nativo en Android (Kotlin) para gafas de realidad aumenta
   - **Indicadores de Batería Reales en Tiempo Real (`BluetoothDeviceManager` & `InboundRouter`)**:
     - Extracción continua de nivel de batería desde el hardware de las gafas MYVU (`get_device_info`, `sync_glass_battery_info`), broadcasts de Android (`ACTION_BATTERY_LEVEL_CHANGED`), eventos HFP AT `+IPHONEACCEV` para auriculares Bluetooth, y consulta reflexiva a la API nativa de Android (`device.getBatteryLevel()`).
     - Persistencia automática en Room DB y actualización reactiva en `ChatActivity`, `GlassesSettingsActivity`, `HeadphoneSettingsActivity` y `DeviceManagementBottomSheet` sin porcentajes ficticios ni simulados.
-  - **Chat Central como Interfaz Principal (`ChatActivity`)**: La actividad de inicio (`LAUNCHER`) es el Chat de Inteligencia Artificial, proporcionando interacción continua con el agente Aura y acceso directo a todas las habilidades.
-  - **Menú de la Barra Lateral (Sidebar Navigation Drawer)**: Accesible desde el botón de menú hamburguesa superior, conecta de forma inmediata con:
-    - 💬 Chat IA (Principal)
-    - 📝 Notas de IA y Tareas
-    - 🎙️ Grabadora de Voz y Reuniones
-    - 🎧 Dispositivos Bluetooth (Emparejados / Escaneo)
-    - 👓 Gafas AR (Dashboard y HUD)
-    - ⚙️ Ajustes de IA y Perfil
-    - 🖲️ Control Trackpad
-    - 🔔 Filtro de Notificaciones
-    - 📋 Logs y Actividad Unificada (Gafas, Bluetooth, Teléfono, IA)
-  - **Sistema Unificado de Registro de Actividad y Diagnóstico Visual (`ActivityLogActivity`)**:
-    - **Diagnóstico Visual Inmediato de Errores**:
-      - Tarjetas de error destacadas con fondo suave tintado (`ios_red_tint`), borde de acento en rojo brillante (`#FF3B30`), badge rojo e icono de alerta `ic_ios_error`.
-      - Tarjetas de advertencia con tinte suave y borde ámbar (`#FF9500`) con icono `ic_ios_warning`.
-      - Trazas de excepción colapsables: botón interactivo *"Ver detalles del error ⌄"* que expande y contrae el stack trace completo bajo demanda sin saturar la vista.
-    - **Píldoras de Métricas de Salud en Cabecera (Segmented Diagnostics Bar)**:
-      - Fila superior interactiva con contadores en tiempo real: `[Todos: N]`, `[🚨 Errores: X]`, `[⚠️ Avisos: Y]`, `[👓 Gafas: Z]` y `[🎧 Audio BT: W]`.
-      - Un solo toque en la píldora de errores filtra al instante la lista para una resolución de incidencias en segundos.
-    - **Badges Semánticos Squircle por Dispositivo**: Identificación cromática clara de la fuente del evento (`[👓 Gafas MYVU]` en azul, `[🎧 Dispositivo BT]` en púrpura, `[🤖 Asistente IA]` en azul, `[📱 Teléfono / Sistema]` en gris).
-    - **Pantalla Independiente Multidispositivo**: Centraliza la telemetría en tiempo real no solo de las gafas Meizu MYVU AR, sino también de auriculares/dispositivos Bluetooth vinculados, actividades del sistema operativo móvil y operaciones de agentes IA (Aura/Gemini/Groq/TTS).
-    - **Control Maestro en Vivo**: Interruptor superior (`swActivityLogging`) para activar o suspender en caliente la captura de logs (`Prefs.setLoggingEnabled`), vaciando el buffer al apagarse para proteger privacidad y recursos de memoria.
-    - **Filtros por Origen y Búsqueda en Vivo**: Chips interactivos de origen y barra de búsqueda en tiempo real con limpieza rápida (`btnClearSearch`).
-    - **Exportación y Auditoría (`FileProvider`)**: Botón de compartir con icono Apple que genera un informe estructurado `myvu_activity_log.txt` con marcas de tiempo precisas (`yyyy-MM-dd HH:mm:ss.SSS`), distribuible mediante la hoja de compartir nativa de Android con fallback automático a texto plano.
-    - **Limpieza Segura**: Diálogo Material/Apple de confirmación antes de purgar el buffer histórico en memoria.
-    - **Acceso Global**: Disponible desde el menú lateral (`nav_logs`), botón directo en la cabecera de `ConnectActivity` (`btnOpenActivityLog`) y sección de logging en `SettingsActivity`.
+  - **Hub Principal y Chat Compose (`HomeActivity` & `ChatActivity`)**: Navegación inferior vectorial limpia (**Hoy**, **Biblioteca**, **Agente**, **Ajustes**) con acceso directo a `ChatActivity` (cabecera compacta con píldora de dispositivo y ajustes, barra de skills rápidas, burbujas Markdown, adjuntos de imagen, dictado STT y envío con Enter).
+  - **Sistema Unificado de Registro de Actividad y Crashes (`ActivityLogActivity` Compose)**:
+    - **Filtros Ortogonales Fuente + Nivel (`LogFilter`)**: Chips independientes por origen (`Todos`, `Gafas`, `Bluetooth`, `IA`, `Sistema`) y severidad (`Todos`, `Error`, `Aviso`, `Info`, `Debug`) con contadores en tiempo real y pausa/reanudación en vivo.
+    - **Visor de Crash Integrado (`CrashReporter`)**: Si existen archivos de crash en `filesDir/logs/`, muestra banner superior para inspeccionar, copiar o compartir el último fallo sin exportar manualmente.
+    - **Inspección, Copia y Exportación**: Trazas colapsables con botón rápido de copia, copia de logs filtrados y exportación segura vía `FileProvider`.
 
   - **Patrón de Diseño Apple (iOS 18 Human Interface Guidelines - Cupertino Style)**:
     - **Inset Grouped Table Views**: Todas las pantallas de ajustes (`GlassesSettingsActivity`, `HeadphoneSettingsActivity`, `SettingsActivity`) estandarizadas con tarjetas agrupadas de esquinas redondeadas continuas (`16dp`/`14dp`), líneas divisorias finas de `0.5dp` (`ios_separator`) y cabeceras de sección en mayúsculas pequeñas.
@@ -147,7 +125,7 @@ Cliente complementario nativo en Android (Kotlin) para gafas de realidad aumenta
     - 🎧 **Dispositivos**: Selector y gestor Bluetooth.
 
 - **Interfaz Moderna**:
-  - Construida con **Material Design 3 & Apple Cupertino HIG**, ViewBinding y soporte completo Edge-to-Edge (`EdgeToEdgeHelper`).
+  - Construida 100% con **Jetpack Compose (BOM 2026.08.00) + Material Design 3 & `MyvuTheme`** (sin layouts XML de actividades/diálogos ni `EdgeToEdgeHelper`, usando `enableEdgeToEdge()` nativo en todas las Activities).
   - Modo pantalla de bloqueo (`LockScreenHelper`) para interactuar con las gafas sin desbloquear el teléfono.
 
 ---
@@ -164,26 +142,26 @@ graph TD
     Service <--> Mirror[Notification Mirror Listener]
     Service <--> AutoSend[Accessibility Service: Auto-Send]
 
-    Skills <--> AI[AI Engine: Local OpenAI-LiteLLM / Gemini Live]
+    Skills <--> AI[AI Engine: OpenAI / Claude / LiteLLM / Gemini]
     Skills <--> DB[(Room Database: Notes & Reminders)]
     Skills <--> External[System APIS: Contacts / Calendar / Location]
 
-    Service <--> UI[UI Layer: Connect, Chat, ActivityLog, Notes, Settings]
+    Service <--> UI[UI Layer: Home, Connect, Chat, ActivityLog, Notes, Settings]
 ```
 
 ### Módulos del Código (`app/src/main/java/com/myvu/client/`)
 
 | Paquete | Descripción |
 |---|---|
-| `transport/` | Gestión de conexiones Bluetooth SPP (RFCOMM) y BLE GATT. |
+| `transport/` | Gestión de conexiones Bluetooth SPP (RFCOMM) y BLE GATT (`BleTransport`, `GattQueue`, `BleHeartbeat`, `GlassesScanner`). |
 | `protocol/` | Encoders/decoders TLV (Type-Length-Value), tramas binarias y protocolo de enlace. |
-| `service/` | Servicios en segundo plano: `MyvuService`, `MirrorNotificationListener`, `AutoSendAccessibilityService`. |
+| `service/` | Servicios en segundo plano: `MyvuService`, `MirrorNotificationListener`, `AutoSendAccessibilityService`, `ServiceWatchdogReceiver` (WorkManager), `PassiveBleScanReceiver`. |
 | `skills/` | Orquestador de habilidades (`SkillManager`, `BaseSkillHandler`) y handlers de negocio en `handlers/`. |
-| `ai/` | Motores de IA: `LocalAiClient` (OpenAI/LiteLLM compatible) y `GeminiClient` (remoto). |
-| `recorder/` | Grabación de notas de audio y procesamiento de voz. |
-| `reminder/` | Planificador de alarmas y recordatorios sincronizados con el HUD. |
+| `ai/` & `ai/pipeline/` | Motores de IA con tool calling nativo (`OpenAiClient`, `ClaudeClient`, `GeminiClient`, `AiHttpClient` TLS fail-closed, `TranslationSession`) y pipeline de micro-tareas (`SmallModelTaskPipeline`, `TextChunker`, `AudioChunker`, `TranscriptMerger`). |
+| `recorder/` | Grabación de notas de audio, reuniones (`MeetingAudioRecorder`) y procesamiento de voz. |
+| `reminder/` | Planificador de alarmas, `ReminderTimeParser` (fechas naturales/12h/24h) y recordatorios sincronizados con el HUD. |
 | `database/` / `data/` | Entidades y repositorios Room (`NoteRepository`, `ReminderRepository`, `AppDatabase`). |
-| `ui/` | Vistas principales (`ConnectActivity`, `ChatActivity`, `ActivityLogActivity`, `NotesActivity`, `SettingsActivity`). |
+| `ui/` | Pantallas 100% Jetpack Compose + ViewModels (`home/`, `settings/`, `devices/`, `panel/`, `device/`, `log/`, `notifapps/`, `permissions/`, `common/DetailComposePanels.kt`, `components/MyvuComponents.kt`, `theme/MyvuTheme.kt`, `chat/ChatActivity`, `NotesActivity`, `NoteDetailActivity`, `VoiceRecorderActivity`, `RecordingDetailActivity`, `TrackpadActivity`, `GoogleOAuthActivity`). |
 
 ---
 
@@ -196,7 +174,7 @@ Ubicadas en `app/src/main/assets/skills/built-in/`:
 | `ai-voice-recorder` | Graba audio de notas de voz y genera transcripciones/resúmenes. |
 | `gemini-live-assistant` | Conversación interactiva con el asistente de Google Gemini en tiempo real. |
 | `hud-navigation` | Proyección de direcciones y guiado GPS en el HUD de las gafas. |
-| `smart-translate-hud` | Traducción en vivo proyectada en pantalla. |
+| `smart-translate-hud` | Traducción en vivo proyectada en pantalla vía IA configurada (`TranslationSession`) con fallback HTTP. |
 | `smart-ocr-scanner` | Escaneo y reconocimiento de texto óptico. |
 | `create-note` / `create-reminder` | Creación rápida de notas y recordatorios sincronizados. |
 | `call-contact` | Marcación rápida de contactos del teléfono mediante comandos de voz. |
@@ -219,25 +197,26 @@ Ubicadas en `app/src/main/assets/skills/built-in/`:
 ## 🚀 Requisitos y Compilación
 
 ### Requisitos del Entorno
-- **JDK**: Temurin (OpenJDK) 25 LTS en `/opt/jdk-25` (`org.gradle.java.home` en `gradle.properties`) para ejecutar el Gradle Daemon y compilar. En Deepin 25 `/usr` es de solo lectura; ver la instalación en `BUILD_INSTRUCTIONS.md` §1.1.
+- **JDK**: 21+ (p. ej. Temurin OpenJDK 21 en `~/.jdks/` o OpenJDK 25 en `/opt/jdk-25`; `build.sh` autodetecta `MYVU_JDK`, `JAVA_HOME`, `/opt/jdk-25`, `/usr/lib/jvm/default`, `~/.jdks/*`).
 - **Bytecode Compatibilidad**: Java 21 (`sourceCompatibility = JavaVersion.VERSION_21`, `jvmTarget = "21"`).
-- **Android SDK**: API Level 35 (`compileSdk 35`, `minSdk 26`).
+- **Android SDK**: `compileSdk 37`, `targetSdk 36`, `minSdk 26`.
 - **Gradle**: 9.9.2 con wrapper `./gradlew` (AGP 9.5.2, JDK 21+, Android SDK con plataforma 37).
 
 ### Comandos de Compilación
 
 ```bash
-# Recomendado: script que genera los APK en dist/ (debug = desarrollo, release = final)
-./build.sh debug      # o: release | both   [--clean] [--test]
+# Recomendado: script que genera los APK en dist/ con verificación de 16 KB (zipalign -c -P 16 4) y SHA256SUMS
+./build.sh both --test      # opciones: debug | release | both   [--clean] [--test]
 
 # Directo con Gradle: compilar APK en modo Debug
 ./gradlew assembleDebug
 
-# Ubicación del APK resultante:
-# app/build/outputs/apk/debug/app-debug.apk
+# Ubicación de los APKs resultantes:
+# dist/myvu-<version>-debug.apk
+# dist/myvu-<version>-release-unsigned.apk (o -release.apk con keystore.properties)
 
 # Ejecutar pruebas unitarias
-./gradlew test
+./gradlew testDebugUnitTest
 ```
 
 Para generar versiones firmadas para producción, consultar la [Guía de Construcción y Despliegue](BUILD_INSTRUCTIONS.md).
@@ -251,13 +230,13 @@ Para instrucciones completas paso a paso, consulta la [Guía de Instalación y C
 ### Instalación Rápida
 ```bash
 # Instalar APK en el dispositivo y otorgar permisos estándar
-adb install -r -g app/build/outputs/apk/debug/app-debug.apk
+adb install -r -g dist/myvu-0.3-debug.apk
 ```
 
 ### ⚙️ Permisos y Ajustes del Sistema Indispensables
 1. **Permisos de la Aplicación** (`Ajustes -> Aplicaciones -> MyVU Client -> Permisos`):
    - **Dispositivos cercanos** (`BLUETOOTH_CONNECT`, `BLUETOOTH_SCAN`)
-   - **Ubicación** (`ACCESS_FINE_LOCATION`)
+   - **Ubicación** (`ACCESS_FINE_LOCATION` para clima/navegación HUD/memoria espacial; `BLUETOOTH_SCAN` usa `neverForLocation`)
    - **Contactos** (`READ_CONTACTS`)
    - **Teléfono y SMS** (`CALL_PHONE`, `SEND_SMS`)
    - **Cámara** (`CAMERA` - para linterna y OCR)
@@ -266,15 +245,15 @@ adb install -r -g app/build/outputs/apk/debug/app-debug.apk
 2. **Acceso a Notificaciones** (`Ajustes -> Notificaciones -> Acceso a notificaciones`): Activar **MyVU Client** para proyectar alertas y mensajes en el HUD.
 3. **Servicio de Accesibilidad** (`Ajustes -> Accesibilidad -> MYVU Auto-Send Assistant`): Activar para permitir el envío automático de WhatsApp, Telegram y SMS sin pulsar la pantalla.
    - *Watchdog proactivo*: Si actualizas la app y Android apaga el servicio, la app te notificará inmediatamente y mostrará un banner de reactivación en el Dashboard.
-   - *Auto-activación permanente vía ADB*: Si ejecutas este comando una única vez en tu PC con el móvil conectado:
+   - *Auto-activación opcional vía ADB*: El manifiesto no declara `WRITE_SECURE_SETTINGS`; si deseas auto-reactivación tras updates, puedes otorgarlo manualmente una única vez vía ADB:
      ```bash
      adb shell pm grant com.myvu.client android.permission.WRITE_SECURE_SETTINGS
      ```
-     La app se reactivará **100% sola de forma automática e instantánea** cada vez que se actualice o se reinicie el teléfono, sin requerir intervención manual.
+     La app podrá reactivarse automáticamente tras actualizaciones o reinicios mientras mantenga dicho permiso.
 4. **Desbloqueo Extendido / Smart Lock** (`Ajustes -> Seguridad -> Desbloqueo extendido -> Dispositivos de confianza`): Añadir las gafas **MYVU** para permitir el envío de WhatsApp/Telegram y control de apps con el teléfono en el bolsillo sin requerir PIN.
 5. **Asistente Digital Predeterminado** (`Ajustes -> Aplicaciones -> Aplicaciones predeterminadas -> Aplicación de asistente digital`): Seleccionar **MyVU Client**.
 6. **Batería sin Restricciones** (`Ajustes -> Aplicaciones -> MyVU Client -> Batería`): Seleccionar **Sin restricciones** para evitar que Android mate el servicio en reposo.
-7. **Escucha y Ahorro de Batería** (`Ajustes -> Escucha y Ahorro de Batería`): La **Escucha activa continua** y la **Activación por voz (Wake word)** vienen desactivadas por defecto para optimizar la batería de las gafas (~16.5% de ahorro estimado por hora). Además, el cliente incluye filtrado de tramas obsoletas en init burst, heartbeat BLE adaptativo con coalescencia a 20s, sensores de salud batched (60s) en reposo profundo y watchdog no-wakeup compatible con Android Doze Mode.
+7. **Escucha y Ahorro de Batería** (`Ajustes -> Escucha y Ahorro de Batería`): La **Escucha activa continua** y la **Activación por voz (Wake word)** vienen desactivadas por defecto para optimizar la batería de las gafas (~16.5% de ahorro estimado por hora). Además, el cliente incluye filtrado de tramas obsoletas en init burst, heartbeat BLE adaptativo con coalescencia a 20s y guardia de enlace, prioridad BLE `BALANCED` durante el burst inicial y `LOW_POWER` en reposo tras `6s`, conexión clásica HFP/A2DP diferida tras ECDH, escaneo pasivo por `PendingIntent` sin sondeo periódico activo, detección de estado de adaptador BT (`ACTION_STATE_CHANGED`), sensores de salud batched (60s) activados solo con dispositivo conectado, `MediaSession`/`TTS`/`ContextualHudWorker` bajo demanda y watchdog `WorkManager` cada 60 min (solo con BT encendido).
 8. **Gestos Táctiles en Patilla (Touchpad)** (`Ajustes -> Gestos de la Patilla Táctil`):
    - **Doble Toque Predeterminado**: Lanza **Gemini (Asistente / App)** o **Gemini Live (Conversación)** despertando y desbloqueando el teléfono automáticamente.
    - **Enrutamiento Directo de Micrófono SCO**: Activa por defecto el micrófono integrado de las gafas Meizu MYVU (`AudioDeviceInfo.TYPE_BLUETOOTH_SCO`).

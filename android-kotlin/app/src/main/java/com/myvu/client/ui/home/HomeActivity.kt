@@ -8,6 +8,9 @@ import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
@@ -17,6 +20,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.unit.dp
 import com.myvu.client.ui.PermissionsActivity
 import com.myvu.client.ui.theme.MyvuTheme
 
@@ -39,9 +44,20 @@ class HomeActivity : AppCompatActivity() {
                 var tab by rememberSaveable { mutableStateOf(initial) }
                 Scaffold(
                     bottomBar = {
-                        NavigationBar {
+                        NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
                             HomeTab.entries.forEach { t ->
-                                NavigationBarItem(selected = tab == t, onClick = { tab = t }, icon = { Text(t.icon) }, label = { Text(t.label) })
+                                NavigationBarItem(
+                                    selected = tab == t,
+                                    onClick = { tab = t },
+                                    icon = {
+                                        Icon(
+                                            painter = painterResource(t.iconRes),
+                                            contentDescription = t.label,
+                                            modifier = Modifier.size(22.dp)
+                                        )
+                                    },
+                                    label = { Text(t.label) }
+                                )
                             }
                         }
                     }
@@ -57,7 +73,6 @@ class HomeActivity : AppCompatActivity() {
                 }
             }
         }
-        // Primer arranque: explicar los permisos en un solo sitio en vez de una ráfaga de diálogos del sistema.
         if (savedInstanceState == null && PermissionsActivity.shouldShowOnFirstLaunch(this)) {
             startActivity(Intent(this, PermissionsActivity::class.java))
         }

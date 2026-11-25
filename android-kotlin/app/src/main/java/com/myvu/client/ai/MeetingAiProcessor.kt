@@ -3,13 +3,17 @@ package com.myvu.client.ai
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import com.myvu.client.ai.pipeline.PipelineConfig
+import com.myvu.client.ai.pipeline.SmallModelTaskPipeline
+import com.myvu.client.ai.pipeline.TextChunker
+import com.myvu.client.core.DocumentExtractor
 import com.myvu.client.core.LogBus
 import com.myvu.client.core.Prefs
+import com.myvu.client.database.AttachmentType
 import com.myvu.client.database.TodoRepository
 import com.myvu.client.database.VoiceRecording
 import com.myvu.client.database.VoiceRecordingRepository
 import org.json.JSONArray
-import org.json.JSONObject
 import java.io.File
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -45,40 +49,67 @@ class MeetingAiProcessor(context: Context) {
         fun onResult(result: Result<T>)
     }
 
+    private fun buildSttClient(): OpenAiTranscriptionClient {
+        val sttProviderId = Prefs.sttProvider(context)
+        val provider = SttProvider.fromId(sttProviderId)
+        val apiKey = Prefs.sttApiKey(context, sttProviderId).ifBlank {
+            Prefs.aiApiKey(context, "groq")
+        }
+        val model = Prefs.sttModel(context, sttProviderId).ifBlank {
+            provider.defaultModel.ifBlank { "whisper-large-v3" }
+        }
+        val endpoint = Prefs.sttEndpoint(context, sttProviderId).ifBlank {
+            provider.defaultEndpoint.ifBlank { "https://api.groq.com/openai/v1/audio/transcriptions" }
+        }
+        val ignoreSsl = Prefs.ignoreSsl(context)
+        val lang = Prefs.userLocale(context).language.ifBlank { "es" }
+
+        return OpenAiTranscriptionClient(
+            endpoint = endpoint,
+            model = model,
+            apiKey = apiKey,
+            serviceLabel = "STT-$sttProviderId",
+            ignoreSsl = ignoreSsl,
+            customLanguage = lang
+        )
+    }
+
     /**
-     * Transcribes an audio file using the configured STT provider (Groq/Whisper, Local, or Cloud).
+     * Transcribes an audio file using the configured STT provider (Groq/Whisper, Local, or Cloud),
+     * automatically splitting long recordings into overlapping chunks so small/local models succeed.
      */
-    fun transcribeAudio(file: File, callback: CompletionCallback<String>) {
+    @JvmOverloads
+    fun transcribeAudio(
+        file: File,
+        onProgress: ProgressCallback? = null,
+        callback: CompletionCallback<String>
+    ) {
         executor.execute {
             try {
-                val sttProviderId = Prefs.sttProvider(context)
-                val apiKey = Prefs.sttApiKey(context, sttProviderId).ifBlank {
-                    Prefs.aiApiKey(context, "groq")
-                }
-                val model = Prefs.sttModel(context, sttProviderId).ifBlank { "whisper-large-v3" }
-                val endpoint = Prefs.sttEndpoint(context, sttProviderId).ifBlank {
-                    "https://api.groq.com/openai/v1/audio/transcriptions"
-                }
-                val ignoreSsl = Prefs.ignoreSsl(context)
-
-                val client = OpenAiTranscriptionClient(
-                    endpoint = endpoint,
-                    model = model,
-                    apiKey = apiKey,
-                    serviceLabel = "STT-$sttProviderId",
-                    ignoreSsl = ignoreSsl,
-                    customLanguage = "es"
-                )
-
+                val client = buildSttClient()
                 if (!client.isConfigured()) {
                     postToUi {
-                        callback.onResult(Result.failure(IllegalStateException("Proveedor STT no configurado. Configura tu API Key en Ajustes de IA.")))
+                        callback.onResult(
+                            Result.failure(
+                                IllegalStateException("Proveedor STT no configurado. Configura tu API Key o endpoint en Ajustes de IA.")
+                            )
+                        )
                     }
                     return@execute
                 }
 
-                LogBus.log("MeetingAiProcessor: Transcribing file ${file.name} via $endpoint ($model)...")
-                val transcript = client.transcribeAudioFile(file)
+                LogBus.log("MeetingAiProcessor: Transcribing file ${file.name} (${file.length()}B)...")
+                val transcript = client.transcribeAudioFile(
+                    file = file,
+                    cacheDir = context.cacheDir,
+                    onProgress = { chunk, total ->
+                        if (total > 1) {
+                            postProgress(onProgress, "🎙️ Transcribiendo segmento $chunk/$total...")
+                        } else {
+                            postProgress(onProgress, "🎙️ Transcribiendo audio...")
+                        }
+                    }
+                )
                 LogBus.log("MeetingAiProcessor: Transcription completed (${transcript.length} chars)")
 
                 postToUi {
@@ -94,8 +125,8 @@ class MeetingAiProcessor(context: Context) {
     }
 
     /**
-     * Full AI analysis pipeline: Transcribes if needed, diarizes speakers, generates executive summary,
-     * extracts action items/todos, generates a mind map, and suggests tags.
+     * Full AI analysis pipeline decomposed into micro-tasks (Map -> Tree-Reduce -> Unify)
+     * so small/local models process arbitrarily long meetings without truncation or JSON failures.
      */
     fun processFullMeeting(
         recordingId: Long,
@@ -112,10 +143,10 @@ class MeetingAiProcessor(context: Context) {
             }
 
             try {
-                // Step 1: Transcription
+                // Step 1: Segmented STT Transcription if needed
                 var rawTranscript = recording.rawTranscript
                 if (rawTranscript.isBlank()) {
-                    postProgress(onProgress, "🎙️ Transcribiendo audio con STT...")
+                    postProgress(onProgress, "🎙️ Preparando transcripción de audio...")
                     repository.updateStatus(recordingId, VoiceRecording.STATUS_TRANSCRIBING)
 
                     val audioFile = File(recording.audioPath)
@@ -123,164 +154,85 @@ class MeetingAiProcessor(context: Context) {
                         throw IllegalStateException("El archivo de audio no existe o está vacío: ${recording.audioPath}")
                     }
 
-                    val sttProviderId = Prefs.sttProvider(context)
-                    val apiKey = Prefs.sttApiKey(context, sttProviderId).ifBlank {
-                        Prefs.aiApiKey(context, "groq")
-                    }
-                    val model = Prefs.sttModel(context, sttProviderId).ifBlank { "whisper-large-v3" }
-                    val endpoint = Prefs.sttEndpoint(context, sttProviderId).ifBlank {
-                        "https://api.groq.com/openai/v1/audio/transcriptions"
-                    }
-                    val ignoreSsl = Prefs.ignoreSsl(context)
-
-                    val sttClient = OpenAiTranscriptionClient(
-                        endpoint = endpoint,
-                        model = model,
-                        apiKey = apiKey,
-                        serviceLabel = "STT-$sttProviderId",
-                        ignoreSsl = ignoreSsl,
-                        customLanguage = "es"
-                    )
-
+                    val sttClient = buildSttClient()
                     if (!sttClient.isConfigured()) {
-                        throw IllegalStateException("STT no configurado. Revisa la clave API de Groq/Whisper en Ajustes de IA.")
+                        throw IllegalStateException("STT no configurado. Revisa la clave API o endpoint en Ajustes de IA.")
                     }
 
-                    rawTranscript = sttClient.transcribeAudioFile(audioFile)
+                    rawTranscript = sttClient.transcribeAudioFile(
+                        file = audioFile,
+                        cacheDir = context.cacheDir,
+                        onProgress = { chunk, total ->
+                            if (total > 1) {
+                                postProgress(onProgress, "🎙️ Transcribiendo audio ($chunk/$total)...")
+                            } else {
+                                postProgress(onProgress, "🎙️ Transcribiendo audio...")
+                            }
+                        }
+                    )
                     if (rawTranscript.isBlank()) {
                         throw IllegalStateException("No se detectó voz o la transcripción resultó vacía.")
                     }
                     recording.rawTranscript = rawTranscript
                 }
 
-                // Step 2: Comprehensive Multi-dimensional AI analysis
-                postProgress(onProgress, "🧠 Analizando con IA (Diarización, Resumen, Tareas y Mapa Mental)...")
+                // Step 2: Micro-task pipeline (Visual extraction -> Diarization -> Map -> Reduce -> Mindmap -> Tags)
                 repository.updateStatus(recordingId, VoiceRecording.STATUS_ANALYZING)
 
-                val aiProviderId = Prefs.aiProvider(context)
-                val provider = AiProvider.fromId(aiProviderId)
-                val aiApiKey = Prefs.aiApiKey(context, aiProviderId)
-                val aiModel = Prefs.aiModel(context, aiProviderId)
-                val aiEndpoint = Prefs.aiEndpoint(context, aiProviderId)
-
-                val aiPrompt = """
-                    Eres un asistente ejecutivo experto en análisis de reuniones, entrevistas e ideas.
-                    Analiza la siguiente transcripción de audio y los documentos e imágenes adjuntos (fotos de pizarras, diapositivas, capturas de pantalla) y genera un JSON ESTRICTO con la siguiente estructura exacta:
-                    {
-                      "diarized": [
-                        {"speaker": "Hablante 1", "text": "Fragmento del diálogo..."},
-                        {"speaker": "Hablante 2", "text": "Respuesta..."}
-                      ],
-                      "summary": "### 🎯 Objetivo\n...\n\n### 💬 Puntos Clave\n...\n\n### 🤝 Acuerdos y Decisiones\n...",
-                      "action_items": [
-                        {"task": "Descripción de tarea", "owner": "Nombre o Rol", "deadline": "Fecha o plazo"}
-                      ],
-                      "mindmap_mermaid": "mindmap\n  root((Título))\n    Tema 1\n      Subtema A\n      Subtema B\n    Tema 2\n      Subtema C",
-                      "tags": ["reunion", "proyecto", "tema_clave"]
-                    }
-                    Reglas estrictas:
-                    - Si hay imágenes adjuntas, correlaciónalas visualmente con la discusión del audio (ej. diagramas de pizarra, diapositivas proyectadas) y sintetiza la información en el resumen y tareas.
-                    - Responde ÚNICAMENTE el bloque JSON válido, sin delimitadores ```json adicionales ni texto antes o después.
-                    - Si sólo habla una persona (nota de voz o monólogo de idea), usa 'Hablante 1' para todo.
-                    - En 'mindmap_mermaid' genera sintaxis válida de Mermaid mindmap o graph TD.
-                    - En 'tags' sugiere de 2 a 5 tags cortos y útiles en español.
-                """.trimIndent()
-
-                val aiClient = provider.newClient(context, aiApiKey, aiModel, aiEndpoint, aiPrompt)
-                if (!aiClient.isConfigured()) {
-                    throw IllegalStateException("Cliente de IA ($aiProviderId) no configurado.")
+                val availableClients = buildClientsForPrompt("check")
+                if (availableClients.isEmpty()) {
+                    throw IllegalStateException("Ningún cliente de IA está configurado en Ajustes de IA.")
                 }
 
                 val attachments = recording.getAttachments()
-                val attachmentsText = if (attachments.isNotEmpty()) {
-                    val sb = StringBuilder("\n\n=== ARCHIVOS Y DOCUMENTOS ADJUNTOS ===\n")
-                    for (att in attachments) {
-                        sb.append("📎 [${att.fileType.name}] ${att.fileName}:\n")
-                        if (att.extractedText.isNotBlank()) {
-                            sb.append(att.extractedText).append("\n\n")
+                val attachmentsText = buildString {
+                    if (attachments.isNotEmpty()) {
+                        append("\n\n=== ARCHIVOS Y DOCUMENTOS ADJUNTOS ===\n")
+                        for (att in attachments) {
+                            append("📎 [${att.fileType.name}] ${att.fileName}:\n")
+                            if (att.extractedText.isNotBlank()) {
+                                append(att.extractedText).append("\n\n")
+                            }
                         }
                     }
-                    sb.toString()
-                } else ""
+                }
 
                 val imagesList = mutableListOf<Pair<String, String>>()
                 for (att in attachments) {
-                    if (att.fileType == com.myvu.client.database.AttachmentType.IMAGE) {
-                        val imgFile = java.io.File(att.filePath)
-                        val encoded = com.myvu.client.core.DocumentExtractor.loadAndEncodeImageBase64(imgFile)
+                    if (att.fileType == AttachmentType.IMAGE) {
+                        val encoded = DocumentExtractor.loadAndEncodeImageBase64(File(att.filePath))
                         if (encoded != null) imagesList.add(encoded)
                     }
                 }
-                val hasImages = imagesList.isNotEmpty()
-                if (hasImages) {
-                    postProgress(onProgress, "📷 Analizando audio y ${imagesList.size} imagen(es) multimodal con IA...")
-                }
 
-                val fullRaw = "TRANSCRIPCIÓN DE LA REUNIÓN / GRABACIÓN:\n\n$rawTranscript$attachmentsText"
-                val fullContent = if (fullRaw.length > MAX_TRANSCRIPT_CHARS) {
-                    val half = MAX_TRANSCRIPT_CHARS / 2
-                    val startPart = fullRaw.substring(0, half)
-                    val endPart = fullRaw.substring(fullRaw.length - half)
-                    "$startPart\n\n... [CONTENIDO INTERMEDIO TRUNCADO POR LONGITUD PARA EVITAR TIMEOUT] ...\n\n$endPart"
-                } else fullRaw
+                val pipeline = SmallModelTaskPipeline { sysPrompt -> buildClientsForPrompt(sysPrompt) }
+                val langHint = Prefs.userLocale(context).displayLanguage.ifBlank { "español" }
+                val result = pipeline.analyze(
+                    title = recording.title.ifBlank { "Reunión" },
+                    text = "$rawTranscript$attachmentsText".trim(),
+                    imagesBase64 = imagesList,
+                    config = PipelineConfig(
+                        chunkChars = 1800,
+                        overlapChars = 120,
+                        includeDiarization = true,
+                        includeTags = true,
+                        timeoutMs = BATCH_READ_TIMEOUT_MS,
+                        languageHint = langHint
+                    ),
+                    onProgress = { stage -> postProgress(onProgress, stage) }
+                )
 
-                val userMessage = if (hasImages) {
-                    ChatMessage.userWithImages(fullContent, imagesList)
-                } else {
-                    ChatMessage.user(fullContent)
-                }
-
-                val aiResponse = try {
-                    executeAiAnalysisWithClient(aiClient, aiPrompt, userMessage, fullContent)
-                } catch (primaryErr: Exception) {
-                    LogBus.warn("MeetingAiProcessor: Primary provider ($aiProviderId) failed: ${primaryErr.message}. Checking fallback provider...")
-                    val fallbackClient = getFallbackAiClient(aiPrompt, excludeProviderId = aiProviderId)
-                    if (fallbackClient != null) {
-                        LogBus.log("MeetingAiProcessor: Retrying analysis with fallback provider...")
-                        postProgress(onProgress, "🔄 Reintentando análisis con proveedor de respaldo...")
-                        executeAiAnalysisWithClient(fallbackClient, aiPrompt, userMessage, fullContent)
-                    } else {
-                        throw primaryErr
-                    }
-                }
-                LogBus.log("MeetingAiProcessor: Received AI analysis (${aiResponse.length} chars)")
-
-                // Parse AI JSON response
-                val cleanJson = cleanJsonString(aiResponse)
-                val json = try {
-                    JSONObject(cleanJson)
-                } catch (e: Exception) {
-                    LogBus.warn("MeetingAiProcessor: Failed to parse pure JSON, creating structured fallback")
-                    createFallbackAnalysis(rawTranscript, aiResponse)
-                }
-
-                val diarizedArray = json.optJSONArray("diarized")
-                val diarizedString = diarizedArray?.toString() ?: ""
-                val summaryString = com.myvu.client.core.MarkdownUtils.sanitizeToMarkdown(json.optString("summary", rawTranscript))
-                val actionItemsArray = json.optJSONArray("action_items")
-                val actionItemsString = actionItemsArray?.toString() ?: "[]"
-                val mindmapString = json.optString("mindmap_mermaid", generateSimpleMindmap(recording.title, rawTranscript))
-
-                val tagsArray = json.optJSONArray("tags")
-                val suggestedTags = if (tagsArray != null && tagsArray.length() > 0) {
-                    val list = mutableListOf<String>()
-                    for (i in 0 until tagsArray.length()) {
-                        list.add(tagsArray.optString(i).replace("#", "").trim())
-                    }
-                    list.joinToString(",")
-                } else {
+                recording.diarizedTranscript = result.diarizedJson
+                recording.summary = result.summaryMarkdown
+                recording.actionItems = result.actionItemsJson
+                recording.mindmapData = result.mindmapMermaid
+                recording.tags = result.tagsCsv.ifBlank {
                     recording.tags.ifBlank { "reunión,notas" }
                 }
-
-                recording.diarizedTranscript = diarizedString
-                recording.summary = summaryString
-                recording.actionItems = actionItemsString
-                recording.mindmapData = mindmapString
-                recording.tags = suggestedTags
                 recording.status = VoiceRecording.STATUS_READY
 
                 repository.updateRecording(recording)
-                LogBus.log("MeetingAiProcessor: Full meeting analysis successfully saved for #${recording.id}")
+                LogBus.log("MeetingAiProcessor: Micro-task meeting analysis saved for #${recording.id} (${result.chunkCount} chunks)")
 
                 postToUi {
                     callback.onResult(Result.success(recording))
@@ -296,7 +248,8 @@ class MeetingAiProcessor(context: Context) {
     }
 
     /**
-     * Ask a specific question grounded strictly in this recording's content and its attachments.
+     * Ask a specific question grounded in this recording's summary, action items, attachments,
+     * and the most relevant transcript segments so small models never hit context overflow.
      */
     fun askQuestionAboutRecording(
         recording: VoiceRecording,
@@ -305,65 +258,79 @@ class MeetingAiProcessor(context: Context) {
     ) {
         executor.execute {
             try {
-                val aiProviderId = Prefs.aiProvider(context)
-                val provider = AiProvider.fromId(aiProviderId)
-                val aiApiKey = Prefs.aiApiKey(context, aiProviderId)
-                val aiModel = Prefs.aiModel(context, aiProviderId)
-                val aiEndpoint = Prefs.aiEndpoint(context, aiProviderId)
-
                 val attachments = recording.getAttachments()
-                val attachmentsText = if (attachments.isNotEmpty()) {
-                    val sb = StringBuilder("\n\n=== ARCHIVOS Y DOCUMENTOS ADJUNTOS ===\n")
-                    for (att in attachments) {
-                        sb.append("📎 [${att.fileType.name}] ${att.fileName}:\n")
-                        if (att.extractedText.isNotBlank()) {
-                            sb.append(att.extractedText).append("\n\n")
+                val attachmentsText = buildString {
+                    if (attachments.isNotEmpty()) {
+                        append("\n\n=== ARCHIVOS Y DOCUMENTOS ADJUNTOS ===\n")
+                        for (att in attachments) {
+                            append("📎 [${att.fileType.name}] ${att.fileName}:\n")
+                            if (att.extractedText.isNotBlank()) {
+                                append(att.extractedText.take(1200)).append("\n\n")
+                            }
                         }
                     }
-                    sb.toString()
-                } else ""
+                }
 
                 val imagesList = mutableListOf<Pair<String, String>>()
                 for (att in attachments) {
-                    if (att.fileType == com.myvu.client.database.AttachmentType.IMAGE) {
-                        val imgFile = java.io.File(att.filePath)
-                        val encoded = com.myvu.client.core.DocumentExtractor.loadAndEncodeImageBase64(imgFile)
+                    if (att.fileType == AttachmentType.IMAGE) {
+                        val encoded = DocumentExtractor.loadAndEncodeImageBase64(File(att.filePath))
                         if (encoded != null) imagesList.add(encoded)
                     }
                 }
 
-                val prompt = """
+                val relevantTranscript = selectRelevantExcerpt(recording.rawTranscript, question, 2800)
+
+                val systemPrompt = """
                     Eres un asistente inteligente que responde preguntas sobre una grabación de audio y sus documentos adjuntos.
                     Responde de forma clara, directa y estructurada en Markdown.
-                    
+
                     DATOS DE LA GRABACIÓN:
                     Título: ${recording.title}
                     Categoría: ${recording.category}
-                    
+
                     RESUMEN:
                     ${recording.summary}
-                    
-                    TRANSCRIPCIÓN COMPLETA:
-                    ${recording.rawTranscript}
+
+                    TAREAS EXTRAÍDAS:
+                    ${recording.actionItems}
+
+                    FRAGMENTOS RELEVANTES DE LA TRANSCRIPCIÓN:
+                    $relevantTranscript
                     $attachmentsText
                 """.trimIndent()
 
-                val client = provider.newClient(context, aiApiKey, aiModel, aiEndpoint, prompt)
-                val answer = if (client.supportsToolCalling()) {
-                    val fullUserPrompt = "Pregunta del usuario: $question"
-                    val userMsg = if (imagesList.isNotEmpty()) {
-                        ChatMessage.userWithImages(fullUserPrompt, imagesList)
-                    } else {
-                        ChatMessage.user(fullUserPrompt)
-                    }
-                    val chatRes = client.chat(listOf(ChatMessage.system(prompt), userMsg))
-                    chatRes.content ?: ""
-                } else {
-                    client.ask(question)
+                val clients = buildClientsForPrompt(systemPrompt)
+                if (clients.isEmpty()) {
+                    throw IllegalStateException("Ningún proveedor de IA configurado.")
                 }
 
+                var answer = ""
+                var lastErr: Exception? = null
+                for (client in clients) {
+                    try {
+                        answer = if (client.supportsToolCalling()) {
+                            val fullUserPrompt = "Pregunta del usuario: $question"
+                            val userMsg = if (imagesList.isNotEmpty()) {
+                                ChatMessage.userWithImages(fullUserPrompt, imagesList)
+                            } else {
+                                ChatMessage.user(fullUserPrompt)
+                            }
+                            client.chat(listOf(ChatMessage.system(systemPrompt), userMsg)).content ?: ""
+                        } else {
+                            client.ask(question)
+                        }
+                        if (answer.isNotBlank()) break
+                    } catch (e: Exception) {
+                        lastErr = e
+                        LogBus.warn("MeetingAiProcessor: Q&A failed on ${client::class.simpleName}: ${e.message}")
+                    }
+                }
+
+                if (answer.isBlank() && lastErr != null) throw lastErr
+
                 postToUi {
-                    callback.onResult(Result.success(answer))
+                    callback.onResult(Result.success(answer.trim()))
                 }
             } catch (e: Exception) {
                 LogBus.error("MeetingAiProcessor: Q&A failed", e)
@@ -413,91 +380,55 @@ class MeetingAiProcessor(context: Context) {
         }
     }
 
-    private fun cleanJsonString(raw: String): String {
-        var str = raw.trim()
-        if (str.startsWith("```json")) {
-            str = str.removePrefix("```json")
-        } else if (str.startsWith("```")) {
-            str = str.removePrefix("```")
+    private fun selectRelevantExcerpt(rawText: String, question: String, maxChars: Int): String {
+        val clean = rawText.trim()
+        if (clean.length <= maxChars) return clean
+        val chunks = TextChunker.chunkText(clean, maxChunkChars = 900, overlapChars = 80)
+        if (chunks.isEmpty()) return clean.take(maxChars)
+
+        val keywords = question.lowercase()
+            .split(Regex("[^\\p{L}\\p{N}]+"))
+            .filter { it.length >= 3 }
+            .toSet()
+
+        val scored = chunks.mapIndexed { idx, chunk ->
+            val lower = chunk.lowercase()
+            val hits = keywords.count { lower.contains(it) }
+            Triple(idx, hits, chunk)
         }
-        if (str.endsWith("```")) {
-            str = str.removeSuffix("```")
-        }
-        return str.trim()
+
+        val picked = linkedSetOf<Int>()
+        // Top keyword-matching chunks + opening chunk for framing
+        scored.sortedWith(compareByDescending<Triple<Int, Int, String>> { it.second }.thenBy { it.first })
+            .take(3)
+            .forEach { picked.add(it.first) }
+        picked.add(0)
+
+        return picked.sorted()
+            .map { chunks[it] }
+            .joinToString("\n\n---\n\n")
+            .take(maxChars)
     }
 
-    private fun createFallbackAnalysis(rawTranscript: String, aiResponse: String): JSONObject {
-        val json = JSONObject()
-        val diarized = JSONArray()
-        val parts = rawTranscript.split("\n\n").filter { it.isNotBlank() }
-        for (i in parts.indices) {
-            val partObj = JSONObject()
-            partObj.put("speaker", "Hablante ${(i % 2) + 1}")
-            partObj.put("text", parts[i])
-            diarized.put(partObj)
-        }
-        json.put("diarized", diarized)
-        json.put("summary", com.myvu.client.core.MarkdownUtils.sanitizeToMarkdown(aiResponse))
-        json.put("action_items", JSONArray())
-        json.put("mindmap_mermaid", generateSimpleMindmap("Reunión", rawTranscript))
-        json.put("tags", JSONArray().put("reunion").put("audio"))
-        return json
-    }
-
-    private fun generateSimpleMindmap(title: String, text: String): String {
-        val safeTitle = title.ifBlank { "Reunión" }
-        return """
-            mindmap
-              root(($safeTitle))
-                Transcripción
-                  Puntos Generales
-                Ideas Clave
-                  Temas Tratados
-        """.trimIndent()
-    }
-
-    private fun executeAiAnalysisWithClient(
-        client: AiClient,
-        prompt: String,
-        userMessage: ChatMessage,
-        fullContent: String
-    ): String {
-        return if (client.supportsToolCalling()) {
-            val chatRes = client.chat(
-                messages = listOf(
-                    ChatMessage.system(prompt),
-                    userMessage
-                ),
-                jsonMode = true,
-                customReadTimeoutMs = BATCH_READ_TIMEOUT_MS
-            )
-            chatRes.content ?: ""
-        } else {
-            client.ask(fullContent)
-        }
-    }
-
-    private fun getFallbackAiClient(systemPrompt: String, excludeProviderId: String): AiClient? {
-        val candidates = listOf("groq", "openai", "claude", "nvidia")
-        for (providerId in candidates) {
-            if (providerId.equals(excludeProviderId, ignoreCase = true)) continue
+    private fun buildClientsForPrompt(systemPrompt: String): List<AiClient> {
+        val primaryId = Prefs.aiProvider(context)
+        val orderedIds = listOf(primaryId, "groq", "openai", "claude", "nvidia", "local", "pocket_llm")
+            .distinct()
+        val clients = mutableListOf<AiClient>()
+        for (providerId in orderedIds) {
+            val provider = AiProvider.fromId(providerId)
             val key = Prefs.aiApiKey(context, providerId)
-            if (key.isNotBlank()) {
-                val provider = AiProvider.fromId(providerId)
-                val model = Prefs.aiModel(context, providerId).ifBlank { provider.defaultModel }
-                val endpoint = Prefs.aiEndpoint(context, providerId)
-                val client = provider.newClient(context, key, model, endpoint, systemPrompt)
-                if (client.isConfigured()) {
-                    LogBus.log("MeetingAiProcessor: Selected fallback provider '$providerId'")
-                    return client
-                }
+            val model = Prefs.aiModel(context, providerId).ifBlank { provider.defaultModel }
+            val endpoint = Prefs.aiEndpoint(context, providerId)
+            val client = provider.newClient(context, key, model, endpoint, systemPrompt)
+            if (client.isConfigured()) {
+                clients.add(client)
             }
         }
-        return null
+        return clients
     }
 
     companion object {
-        private const val MAX_TRANSCRIPT_CHARS = 24000
-        private const val BATCH_READ_TIMEOUT_MS = 180000 // 3 minutes for deep LLM batch reasoning
+        private const val BATCH_READ_TIMEOUT_MS = 120000
     }
 }

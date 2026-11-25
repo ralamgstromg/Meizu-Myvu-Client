@@ -10,11 +10,12 @@ import java.net.HttpURLConnection
 import java.nio.charset.StandardCharsets
 
 /** Downloads WAV speech from an OpenAI-compatible audio-speech endpoint. */
-class HttpTtsClient(
+class HttpTtsClient @JvmOverloads constructor(
     endpoint: String?,
     apiKey: String?,
     model: String?,
-    voice: String?
+    voice: String?,
+    private val ignoreSsl: Boolean = false
 ) {
     private val endpoint: String = endpoint?.trim() ?: ""
     private val apiKey: String = apiKey?.trim() ?: ""
@@ -33,7 +34,9 @@ class HttpTtsClient(
     private fun synthesizeOnce(body: String): ByteArray {
         val url = HttpEndpoint.parse(endpoint, "TTS endpoint")
         val conn = url.openConnection() as HttpURLConnection
-        SslUtils.applySslBypass(conn)
+        if (ignoreSsl) {
+            SslUtils.applySslBypass(conn)
+        }
         try {
             conn.requestMethod = "POST"
             conn.setRequestProperty("content-type", "application/json")

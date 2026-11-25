@@ -22,10 +22,13 @@ object Prefs {
     private const val KEY_WEATHER_PLACE = "weather_place"
     private const val KEY_AUTO_RECONNECT = "auto_reconnect_enabled"
     private const val KEY_PRIMARY_DEVICE_MAC = "primary_device_mac"
-
+    private const val KEY_USER_LOCALE_TAG = "user_locale_tag"
+    private const val KEY_USER_CURRENCY_CODE = "user_currency_code"
 
     const val DEFAULT_MAC = ""
     const val LEGACY_DEFAULT_MAC = "2C:6F:4E:00:DC:47"
+    const val DEFAULT_LOCALE_TAG = "es-CO"
+    const val DEFAULT_CURRENCY_CODE = "COP"
     const val DEFAULT_LOCAL_AI_ENDPOINT = "http://127.0.0.1:8080/v1/chat/completions"
     const val DEFAULT_LOCAL_STT_ENDPOINT = "http://127.0.0.1:8181/v1/audio/transcriptions"
     const val DEFAULT_WHISPER_CPP_STT_ENDPOINT = "http://127.0.0.1:8282/v1/audio/transcriptions"
@@ -115,8 +118,6 @@ object Prefs {
     fun setAiProvider(c: Context, providerId: String) {
         prefs(c).edit().putString(KEY_AI_PROVIDER, providerId).apply()
     }
-
-
 
     @JvmStatic
     fun aiApiKey(c: Context, providerId: String): String {
@@ -423,18 +424,67 @@ object Prefs {
         prefs(c).edit().putBoolean("proactive_hud_enabled", enabled).apply()
     }
 
+    /** Tag BCP-47 configurado para la región/idioma del asistente (ej. "es-CO", "es-MX", "en-US"). */
+    @JvmStatic
+    fun userLocaleTag(c: Context): String {
+        val raw = prefs(c).getString(KEY_USER_LOCALE_TAG, "")?.trim().orEmpty()
+        return raw.ifBlank { DEFAULT_LOCALE_TAG }
+    }
+
+    @JvmStatic
+    fun setUserLocaleTag(c: Context, tag: String) {
+        val cleaned = tag.trim().ifBlank { DEFAULT_LOCALE_TAG }
+        prefs(c).edit().putString(KEY_USER_LOCALE_TAG, cleaned).apply()
+    }
+
+    @JvmStatic
+    fun userLocale(c: Context): Locale {
+        val parsed = Locale.forLanguageTag(userLocaleTag(c))
+        return if (parsed.language.isNotBlank()) parsed else Locale("es", "CO")
+    }
+
+    @JvmStatic
+    fun userCurrencyCode(c: Context): String {
+        val explicit = prefs(c).getString(KEY_USER_CURRENCY_CODE, "")?.trim()?.uppercase(Locale.US).orEmpty()
+        if (explicit.isNotEmpty()) return explicit
+        val locale = userLocale(c)
+        return runCatching { Currency.getInstance(locale).currencyCode }.getOrNull() ?: DEFAULT_CURRENCY_CODE
+    }
+
+    @JvmStatic
+    fun setUserCurrencyCode(c: Context, code: String) {
+        val cleaned = code.trim().uppercase(Locale.US)
+        prefs(c).edit().putString(KEY_USER_CURRENCY_CODE, cleaned).apply()
+    }
+
+    @JvmStatic
+    fun userCurrencySymbol(c: Context): String {
+        val locale = userLocale(c)
+        val code = userCurrencyCode(c)
+        return runCatching { Currency.getInstance(code).getSymbol(locale) }.getOrNull()?.ifBlank { "$" } ?: "$"
+    }
+
     @JvmStatic
     fun systemPrompt(c: Context): String {
         val stored = prefs(c).getString("custom_system_prompt", null) ?: prefs(c).getString(KEY_SYSTEM_PROMPT, null)
-        val template = stored?.ifBlank { null } ?: com.myvu.client.ai.AiClient.DEFAULT_SYSTEM_PROMPT
-        val locale = Locale("es", "CO")
-        val langTag = "es-CO"
-        val langName = "Español (Colombia)"
-        val country = "Colombia"
-        val currencyCode = "COP"
-        val currencySymbol = "$"
+        val locale = userLocale(c)
+        val langTag = userLocaleTag(c)
+        val langName = locale.getDisplayName(locale).replaceFirstChar {
+            if (it.isLowerCase()) it.titlecase(locale) else it.toString()
+        }.ifBlank { "Español (Colombia)" }
+        val country = locale.getDisplayCountry(locale).ifBlank { "Colombia" }
+        val currencyCode = userCurrencyCode(c)
+        val currencySymbol = userCurrencySymbol(c)
         val tz = TimeZone.getDefault()
         val tzName = tz.id
+
+        var template = stored?.ifBlank { null } ?: com.myvu.client.ai.AiClient.DEFAULT_SYSTEM_PROMPT
+        if (stored.isNullOrBlank() && (!langTag.equals(DEFAULT_LOCALE_TAG, ignoreCase = true) || !currencyCode.equals(DEFAULT_CURRENCY_CODE, ignoreCase = true))) {
+            template = template.replace(
+                "Español de Colombia (es-CO, peso COP)",
+                "$langName ($langTag, moneda $currencyCode)"
+            )
+        }
 
         val personaStyle = com.myvu.client.ai.Persona.fromId(persona(c)).styleInstruction
         return (if (personaStyle.isBlank()) template else template.trimEnd() + "\n\n" + personaStyle)
@@ -842,4 +892,3 @@ object Prefs {
         androidx.appcompat.app.AppCompatDelegate.setDefaultNightMode(nightMode)
     }
 }
-

@@ -7,13 +7,44 @@ enum class AiProvider(
     @JvmField val id: String,
     @JvmField val label: String,
     @JvmField val console: String,
-    @JvmField val defaultModel: String
+    @JvmField val defaultModel: String,
+    val suggestedModels: List<String>
 ) {
-    CLAUDE("claude", "Claude (Anthropic)", "console.anthropic.com", "claude-haiku-5-5"),
-    OPENAI("openai", "ChatGPT (OpenAI)", "platform.openai.com", "gpt-4o-mini"),
-    GROQ("groq", "Groq (Ultra-Fast)", "console.groq.com", "llama-3.3-70b-versatile"),
-    NVIDIA("nvidia", "NVIDIA NIM (Free Credits)", "build.nvidia.com", "meta/llama-3.3-70b-instruct"),
-    LOCAL("local", "Custom / Local API", "", "");
+    CLAUDE(
+        "claude",
+        "Claude (Anthropic)",
+        "console.anthropic.com",
+        "claude-haiku-4-5-20251001",
+        listOf("claude-haiku-4-5-20251001", "claude-sonnet-4-5-20250929", "claude-opus-4-1-20250805")
+    ),
+    OPENAI(
+        "openai",
+        "ChatGPT (OpenAI)",
+        "platform.openai.com",
+        "gpt-4o-mini",
+        listOf("gpt-4o-mini", "gpt-4o", "gpt-4.1-mini", "gpt-4.1")
+    ),
+    GROQ(
+        "groq",
+        "Groq (Ultra-Fast)",
+        "console.groq.com",
+        "llama-3.3-70b-versatile",
+        listOf("llama-3.3-70b-versatile", "llama-3.1-8b-instant", "qwen/qwen3-32b")
+    ),
+    NVIDIA(
+        "nvidia",
+        "NVIDIA NIM (Free Credits)",
+        "build.nvidia.com",
+        "meta/llama-3.3-70b-instruct",
+        listOf("meta/llama-3.3-70b-instruct", "qwen/qwen2.5-72b-instruct", "mistralai/mistral-large-2-instruct")
+    ),
+    LOCAL(
+        "local",
+        "Custom / Local API",
+        "",
+        "",
+        emptyList()
+    );
 
     val displayName: String get() = label
 

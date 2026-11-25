@@ -13,6 +13,7 @@ import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -24,18 +25,22 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -45,32 +50,40 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
+import com.myvu.client.R
 import com.myvu.client.app.CrashReporter
 import com.myvu.client.core.DeviceSource
 import com.myvu.client.core.LogBus
 import com.myvu.client.core.LogEntry
+import com.myvu.client.ui.components.ActionBanner
 import com.myvu.client.ui.components.ConfirmDialog
+import com.myvu.client.ui.components.EmptyStateCard
+import com.myvu.client.ui.components.MyvuSearchField
+import com.myvu.client.ui.components.MyvuTopBar
+import com.myvu.client.ui.components.SeverityBadge
+import com.myvu.client.ui.components.StatusPill
 import com.myvu.client.ui.log.ActivityLogViewModel
 import com.myvu.client.ui.log.LogExport
-import com.myvu.client.ui.log.LogPreset
+import com.myvu.client.ui.log.LogLevelFilter
+import com.myvu.client.ui.log.LogSourceFilter
 import com.myvu.client.ui.theme.MyvuTheme
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
-/** Registro de actividad unificado: filtros, búsqueda, exportación para soporte y limpieza. */
+/**
+ * Registro de actividad Pro: filtros independientes por fuente y severidad, estado en vivo/pausado,
+ * inspección rápida de crashes persistidos, copia de trazas y exportación para soporte.
+ */
 class ActivityLogActivity : AppCompatActivity() {
 
     private val viewModel: ActivityLogViewModel by viewModels()
 
-    @OptIn(ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -78,8 +91,10 @@ class ActivityLogActivity : AppCompatActivity() {
             MyvuTheme {
                 val s by viewModel.state.collectAsState()
                 var askClear by remember { mutableStateOf(false) }
+                var showCrashDialog by remember { mutableStateOf(false) }
                 val listState = rememberLazyListState()
                 val visible = s.visible
+                val semColors = MyvuTheme.colors
 
                 LaunchedEffect(visible.size, s.autoScroll) {
                     if (s.autoScroll && visible.isNotEmpty()) listState.scrollToItem(visible.lastIndex)
@@ -87,82 +102,196 @@ class ActivityLogActivity : AppCompatActivity() {
 
                 Scaffold(
                     topBar = {
-                        TopAppBar(
-                            title = { Text("Registro de actividad") },
-                            navigationIcon = { TextButton(onClick = { finish() }) { Text("‹ Atrás") } },
+                        MyvuTopBar(
+                            title = "Registro de actividad",
+                            subtitle = if (visible.size == s.entries.size) "${s.entries.size} eventos" else "${visible.size} de ${s.entries.size} filtrados",
+                            onBack = { finish() },
                             actions = {
-                                TextButton(onClick = { share(visible.ifEmpty { s.entries }) }) { Text("Compartir") }
-                                TextButton(onClick = { askClear = true }) { Text("Limpiar") }
+                                TextButton(onClick = { copyAll(visible.ifEmpty { s.entries }) }) { Text("Copiar") }
+                                IconButton(onClick = { share(visible.ifEmpty { s.entries }) }) {
+                                    Icon(Icons.Filled.Share, contentDescription = "Compartir registro")
+                                }
+                                IconButton(onClick = { askClear = true }) {
+                                    Icon(Icons.Filled.Delete, contentDescription = "Limpiar registro")
+                                }
                             }
                         )
                     }
                 ) { padding ->
                     Column(Modifier.fillMaxSize().padding(padding).padding(horizontal = 16.dp)) {
-                        Row(Modifier.fillMaxWidth().padding(vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    if (s.loggingEnabled) "Captura activa de todos los dispositivos" else "Registro pausado: no se capturan eventos",
-                                    style = MaterialTheme.typography.bodyMedium
+                        // Estado en vivo + toggle captura
+                        Card(
+                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        ) {
+                            Row(
+                                Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                StatusPill(
+                                    label = if (s.loggingEnabled) "En vivo" else "Pausado",
+                                    dotColor = if (s.loggingEnabled) semColors.success else MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 Text(
-                                    if (visible.size == s.entries.size) "${s.entries.size} eventos" else "Mostrando ${visible.size} de ${s.entries.size}",
-                                    style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    if (s.loggingEnabled) "Capturando eventos" else "Captura pausada",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    modifier = Modifier.weight(1f)
                                 )
+                                Switch(checked = s.loggingEnabled, onCheckedChange = viewModel::setLogging)
                             }
-                            Switch(checked = s.loggingEnabled, onCheckedChange = viewModel::setLogging)
                         }
 
-                        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            LogPreset.entries.forEach { p ->
+                        if (s.crashCount > 0) {
+                            ActionBanner(
+                                title = "Reportes de fallo (${s.crashCount})",
+                                body = "Último: ${s.latestCrashName}",
+                                actionLabel = "Ver traza",
+                                onAction = { showCrashDialog = true },
+                                secondaryLabel = "Copiar",
+                                onSecondary = { copyText("Crash MYVU", s.latestCrashText, "Traza de crash copiada") },
+                                modifier = Modifier.padding(top = 8.dp)
+                            )
+                        }
+
+                        // Filtros por Severidad
+                        Row(
+                            Modifier.horizontalScroll(rememberScrollState()).padding(top = 8.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            LogLevelFilter.entries.forEach { lvl ->
+                                val count = s.levelCounts[lvl] ?: 0
                                 FilterChip(
-                                    selected = s.filter.preset == p, onClick = { viewModel.setPreset(p) },
-                                    label = { Text("${p.label} ${s.counts[p] ?: 0}") }
+                                    selected = s.filter.levelFilter == lvl,
+                                    onClick = { viewModel.setLevelFilter(lvl) },
+                                    label = { Text("${lvl.label} ($count)") }
                                 )
                             }
                         }
-                        OutlinedTextField(
-                            value = s.filter.query, onValueChange = viewModel::setQuery, singleLine = true,
-                            label = { Text("Buscar en mensaje, etiqueta o dispositivo") },
-                            modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp)
+
+                        // Filtros por Fuente
+                        Row(
+                            Modifier.horizontalScroll(rememberScrollState()).padding(top = 2.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            LogSourceFilter.entries.forEach { src ->
+                                val count = s.sourceCounts[src] ?: 0
+                                FilterChip(
+                                    selected = s.filter.sourceFilter == src,
+                                    onClick = { viewModel.setSourceFilter(src) },
+                                    label = { Text("${src.label} ($count)") }
+                                )
+                            }
+                        }
+
+                        MyvuSearchField(
+                            value = s.filter.query,
+                            onValueChange = viewModel::setQuery,
+                            placeholder = "Buscar mensaje, etiqueta o dispositivo",
+                            modifier = Modifier.padding(vertical = 8.dp)
                         )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text("Seguir el último evento", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+
+                        Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(bottom = 6.dp)) {
+                            Text("Seguir último evento", style = MaterialTheme.typography.bodySmall, modifier = Modifier.weight(1f))
+                            if (s.filter.isActive) {
+                                TextButton(onClick = viewModel::resetFilters) { Text("Limpiar filtros") }
+                            }
                             Switch(checked = s.autoScroll, onCheckedChange = viewModel::setAutoScroll)
                         }
 
                         if (visible.isEmpty()) {
-                            EmptyState(
-                                when {
-                                    !s.loggingEnabled -> "Registro pausado. Actívalo para ver eventos en vivo."
-                                    s.filter.isActive -> "Ningún evento coincide con el filtro o la búsqueda."
+                            EmptyStateCard(
+                                title = if (!s.loggingEnabled) "Registro pausado" else "Sin eventos que mostrar",
+                                subtitle = when {
+                                    !s.loggingEnabled -> "Activa la captura en vivo para registrar eventos de BLE, gafas e IA."
+                                    s.filter.isActive -> "Ningún evento coincide con el filtro o la búsqueda actual."
                                     else -> "Los eventos de la app y los dispositivos aparecerán aquí."
-                                }
+                                },
+                                iconRes = R.drawable.ic_uptime,
+                                actionLabel = if (s.filter.isActive) "Quitar filtros" else null,
+                                onAction = if (s.filter.isActive) viewModel::resetFilters else null,
+                                modifier = Modifier.padding(top = 16.dp)
                             )
                         } else {
-                            LogList(visible, listState) { copy(it) }
+                            LogList(
+                                entries = visible,
+                                state = listState,
+                                onCopyEntry = { copy(it) },
+                                onCopyStack = { entry ->
+                                    val stack = entry.throwable?.let { Log.getStackTraceString(it) } ?: entry.message
+                                    copyText("Stacktrace MYVU", stack, "Traza copiada")
+                                }
+                            )
                         }
                     }
                 }
 
                 if (askClear) {
-                    ConfirmDialog("Limpiar registros", "¿Vaciar todos los registros de actividad guardados en memoria?", "Limpiar",
-                        onConfirm = { viewModel.clear(); askClear = false; Toast.makeText(this, "Registros limpiados", Toast.LENGTH_SHORT).show() },
-                        onDismiss = { askClear = false })
+                    ConfirmDialog(
+                        "Limpiar registros",
+                        "¿Vaciar todos los registros de actividad guardados en memoria?",
+                        "Limpiar",
+                        onConfirm = {
+                            viewModel.clear()
+                            askClear = false
+                            Toast.makeText(this, "Registros limpiados", Toast.LENGTH_SHORT).show()
+                        },
+                        onDismiss = { askClear = false }
+                    )
+                }
+
+                if (showCrashDialog) {
+                    AlertDialog(
+                        onDismissRequest = { showCrashDialog = false },
+                        title = { Text(s.latestCrashName.ifBlank { "Crash log" }) },
+                        text = {
+                            Text(
+                                s.latestCrashText.ifBlank { "Sin detalles" },
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 11.sp,
+                                modifier = Modifier.verticalScroll(rememberScrollState())
+                            )
+                        },
+                        confirmButton = {
+                            TextButton(onClick = {
+                                copyText("Crash MYVU", s.latestCrashText, "Traza de crash copiada")
+                                showCrashDialog = false
+                            }) { Text("Copiar traza") }
+                        },
+                        dismissButton = {
+                            TextButton(onClick = { showCrashDialog = false }) { Text("Cerrar") }
+                        }
+                    )
                 }
             }
         }
     }
 
-    private fun copy(entry: LogEntry) {
+    private fun copyText(label: String, text: String, toast: String) {
         val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-        cm.setPrimaryClip(ClipData.newPlainText("Log entry", entry.formattedLine.ifEmpty { entry.message }))
-        Toast.makeText(this, "Evento copiado", Toast.LENGTH_SHORT).show()
+        cm.setPrimaryClip(ClipData.newPlainText(label, text))
+        Toast.makeText(this, toast, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun copy(entry: LogEntry) {
+        copyText("Log entry", entry.formattedLine.ifEmpty { entry.message }, "Evento copiado")
+    }
+
+    private fun copyAll(entries: List<LogEntry>) {
+        if (entries.isEmpty()) {
+            Toast.makeText(this, "No hay eventos para copiar", Toast.LENGTH_SHORT).show()
+            return
+        }
+        copyText("MYVU Logs", LogExport.build(entries), "${entries.size} eventos copiados")
     }
 
     private fun share(entries: List<LogEntry>) {
-        if (entries.isEmpty()) { Toast.makeText(this, "No hay eventos para compartir", Toast.LENGTH_SHORT).show(); return }
+        if (entries.isEmpty()) {
+            Toast.makeText(this, "No hay eventos para compartir", Toast.LENGTH_SHORT).show()
+            return
+        }
         try {
-            // Los crash reports sobreviven a reinicios: se incluyen los más recientes (con tope) para soporte.
             var budget = 200 * 1024
             val crashSections = buildList {
                 for (f in CrashReporter.logFiles(this@ActivityLogActivity)) {
@@ -199,47 +328,68 @@ class ActivityLogActivity : AppCompatActivity() {
     }
 }
 
-@Composable
-private fun EmptyState(text: String) {
-    Column(Modifier.fillMaxSize().padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(text, style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
-    }
+private fun formatEntryTime(timestamp: Long): String {
+    return SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(Date(timestamp))
 }
-
-private val TIME = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun LogList(entries: List<LogEntry>, state: LazyListState, onCopy: (LogEntry) -> Unit) {
+private fun LogList(
+    entries: List<LogEntry>,
+    state: LazyListState,
+    onCopyEntry: (LogEntry) -> Unit,
+    onCopyStack: (LogEntry) -> Unit
+) {
     LazyColumn(Modifier.fillMaxSize(), state = state, verticalArrangement = Arrangement.spacedBy(6.dp)) {
         items(entries, key = { it.id }) { e ->
             var expanded by remember { mutableStateOf(false) }
-            val tint = when (e.level) {
-                Log.ERROR -> Color(0xFFFF3B30)
-                Log.WARN -> Color(0xFFFF9500)
-                else -> MaterialTheme.colorScheme.onSurface
-            }
+            val formattedTime = remember(e.timestamp) { formatEntryTime(e.timestamp) }
+
             Card(
+                shape = RoundedCornerShape(12.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                modifier = Modifier.fillMaxWidth().combinedClickable(onClick = { expanded = !expanded }, onLongClick = { onCopy(e) })
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .combinedClickable(onClick = { expanded = !expanded }, onLongClick = { onCopyEntry(e) })
             ) {
-                Column(Modifier.padding(10.dp)) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(TIME.format(Date(e.timestamp)), fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        SeverityBadge(level = e.level)
                         Text(sourceLabel(e), fontSize = 11.sp, color = MaterialTheme.colorScheme.primary)
-                        Text(levelLabel(e.level), fontSize = 11.sp, color = tint)
+                        Text(e.tag, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f))
+                        Text(formattedTime, fontFamily = FontFamily.Monospace, fontSize = 11.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
-                    Text(e.message, color = tint, style = MaterialTheme.typography.bodySmall, maxLines = if (expanded) Int.MAX_VALUE else 3)
-                    if (expanded && e.throwable != null) {
-                        Text(Log.getStackTraceString(e.throwable), fontFamily = FontFamily.Monospace, fontSize = 10.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    Text(
+                        e.message,
+                        color = if (e.level == Log.ERROR) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = if (expanded) Int.MAX_VALUE else 3
+                    )
+                    if (expanded) {
+                        e.throwable?.let {
+                            Text(
+                                Log.getStackTraceString(it),
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.sp,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TextButton(onClick = { onCopyEntry(e) }) { Text("Copiar línea") }
+                            if (e.throwable != null) {
+                                TextButton(onClick = { onCopyStack(e) }) { Text("Copiar traza") }
+                            }
+                        }
                     }
                 }
             }
         }
     }
 }
-
-private fun levelLabel(level: Int) = when (level) { Log.ERROR -> "ERROR"; Log.WARN -> "AVISO"; Log.DEBUG -> "DEBUG"; else -> "INFO" }
 
 private fun sourceLabel(e: LogEntry) = when (e.source) {
     DeviceSource.GLASSES -> "Gafas"

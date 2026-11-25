@@ -69,6 +69,14 @@ find_sdk() {
     return 1
 }
 
+find_zipalign() {
+    local best=""
+    for tool in "$SDK"/build-tools/*/zipalign; do
+        if [ -x "$tool" ]; then best="$tool"; fi
+    done
+    echo "$best"
+}
+
 [ -x ./gradlew ] || die "./gradlew not found in $PROJECT_DIR"
 
 JDK="$(find_jdk)" || die "no JDK 21+ found. Set MYVU_JDK=/path/to/jdk"
@@ -100,11 +108,16 @@ log "gradle ${TASKS[*]}"
 DIST="$PROJECT_DIR/dist"
 mkdir -p "$DIST"
 collected=()
+ZIPALIGN="$(find_zipalign)"
 
 collect() {
     local src="$1" dst="$2"
     [ -f "$src" ] || die "expected APK missing: $src"
     cp -f "$src" "$DIST/$dst"
+    if [ -n "$ZIPALIGN" ]; then
+        "$ZIPALIGN" -c -P 16 4 "$DIST/$dst" >/dev/null || die "16KB page alignment check failed for dist/$dst"
+        log "16KB zipalign OK: dist/$dst"
+    fi
     collected+=("$DIST/$dst")
     log "built: dist/$dst"
 }

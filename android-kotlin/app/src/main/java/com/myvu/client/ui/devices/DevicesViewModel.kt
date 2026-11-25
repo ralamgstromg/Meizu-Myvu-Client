@@ -10,7 +10,6 @@ import androidx.lifecycle.viewModelScope
 import com.myvu.client.core.LogBus
 import com.myvu.client.core.TotalDisconnectHelper
 import com.myvu.client.data.BluetoothDeviceEntity
-import com.myvu.client.data.BluetoothDeviceType
 import com.myvu.client.service.BluetoothDeviceManager
 import com.myvu.client.service.MyvuService
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -20,6 +19,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -40,6 +40,15 @@ class DevicesViewModel(app: Application) : AndroidViewModel(app) {
             DeviceRules.buildRows(paired, nearby, scanning)
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DeviceRules.buildRows(emptyList(), emptyList(), false))
 
+    val heroDevice: StateFlow<BluetoothDeviceEntity?> =
+        mgr.getAllDevicesFlow()
+            .map { paired ->
+                paired.firstOrNull { it.isConnected }
+                    ?: paired.firstOrNull { it.isPrimary }
+                    ?: paired.firstOrNull()
+            }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     val scanning: StateFlow<Boolean> = mgr.isScanning
 
     private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
@@ -47,7 +56,6 @@ class DevicesViewModel(app: Application) : AndroidViewModel(app) {
 
     private fun say(text: String) { _messages.tryEmit(text) }
 
-    /** Releer permisos y estado del adaptador (al abrir, al volver y tras los diálogos del sistema). */
     fun refreshStatus() {
         val app = getApplication<Application>()
         val missing = DeviceRules.requiredPermissions()
@@ -66,7 +74,6 @@ class DevicesViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** La búsqueda agota el radio: se detiene al salir de la pantalla. */
     fun stopScanIfRunning() { if (mgr.isScanning.value) mgr.stopScanning() }
 
     fun onBondResult(bonded: Boolean, failedWhileBonding: Boolean) {
@@ -83,6 +90,7 @@ class DevicesViewModel(app: Application) : AndroidViewModel(app) {
                 val intent = Intent(app, MyvuService::class.java)
                     .setAction(MyvuService.ACTION_START)
                     .putExtra(MyvuService.EXTRA_MAC, d.macAddress)
+                    .putExtra(MyvuService.EXTRA_USER_INITIATED, true)
                 ContextCompat.startForegroundService(app, intent)
                 say("Conectando con ${d.name}…")
             }

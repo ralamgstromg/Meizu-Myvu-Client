@@ -73,12 +73,6 @@
         <item name="rippleColor">#1A007AFF</item>
     </style>
 
-    <!-- iOS Style UISwitch -->
-    <style name="Switch.Myvu" parent="Widget.Material3.CompoundButton.MaterialSwitch">
-        <item name="thumbTint">@color/switch_thumb_tint</item>
-        <item name="trackTint">@color/switch_track_tint</item>
-    </style>
-
     <style name="Slider.Myvu" parent="Widget.Material3.Slider">
         <item name="thumbColor">@color/ios_blue</item>
         <item name="trackColorActive">@color/ios_blue</item>

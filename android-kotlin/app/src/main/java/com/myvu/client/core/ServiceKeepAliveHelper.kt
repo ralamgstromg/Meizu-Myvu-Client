@@ -43,7 +43,9 @@ object ServiceKeepAliveHelper {
                 try {
                     val intent = Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
                     activity.startActivity(intent)
-                } catch (ignored: Exception) {}
+                } catch (fallbackErr: Exception) {
+                    LogBus.warn("ServiceKeepAliveHelper: Fallback battery settings failed: ${fallbackErr.message}")
+                }
             }
         }
     }

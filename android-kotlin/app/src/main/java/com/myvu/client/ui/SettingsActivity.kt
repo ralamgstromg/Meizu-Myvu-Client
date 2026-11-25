@@ -12,11 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -24,9 +20,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.myvu.client.core.LockScreenHelper
+import com.myvu.client.ui.components.MyvuTopBar
 import com.myvu.client.ui.components.NavRow
 import com.myvu.client.ui.components.RowDivider
 import com.myvu.client.ui.components.SettingsSection
+import com.myvu.client.ui.home.HomeActivity
 import com.myvu.client.ui.settings.AppearancePage
 import com.myvu.client.ui.settings.AssistantPage
 import com.myvu.client.ui.settings.BackupPage
@@ -39,15 +37,14 @@ import com.myvu.client.ui.settings.VoicePage
 import com.myvu.client.ui.theme.MyvuTheme
 
 /**
- * Ajustes: un menú con seis subpantallas (voz, servicios, notificaciones, asistente, respaldo, apariencia).
- * La IA vive en [AiSettingsActivity]. Atrás desde una subpantalla vuelve al menú.
+ * Ajustes: menú con seis subpantallas (voz, servicios, notificaciones, asistente, respaldo, apariencia).
+ * Atrás desde una subpantalla vuelve al menú; si es raíz de tarea vuelve a [HomeActivity].
  */
 class SettingsActivity : AppCompatActivity() {
 
     private val backupViewModel: BackupViewModel by viewModels()
     private val profileViewModel: ProfileViewModel by viewModels()
 
-    @OptIn(ExperimentalMaterial3Api::class)
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         LockScreenHelper.setupShowWhenLocked(this)
@@ -60,13 +57,20 @@ class SettingsActivity : AppCompatActivity() {
 
                 Scaffold(
                     topBar = {
-                        TopAppBar(
-                            title = { Text(route?.title ?: "Ajustes") },
-                            navigationIcon = { TextButton(onClick = { if (route != null) route = null else leave() }) { Text("‹ Atrás") } }
+                        MyvuTopBar(
+                            title = route?.title ?: "Ajustes",
+                            subtitle = route?.summary,
+                            onBack = { if (route != null) route = null else leave() }
                         )
                     }
                 ) { padding ->
-                    Column(Modifier.fillMaxSize().padding(padding).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
+                    Column(
+                        Modifier
+                            .fillMaxSize()
+                            .padding(padding)
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp, vertical = 8.dp)
+                    ) {
                         when (route) {
                             null -> SettingsSection("Ajustes") {
                                 SettingsRoute.entries.forEachIndexed { i, r ->
@@ -87,18 +91,16 @@ class SettingsActivity : AppCompatActivity() {
         }
     }
 
-    /** Si Ajustes es la raíz de la tarea (p. ej. desde un acceso directo) se vuelve al chat en vez de cerrar la app. */
     private fun leave() {
         if (isTaskRoot) {
             startActivity(
-                Intent(this, com.myvu.client.ui.chat.ChatActivity::class.java)
+                Intent(this, HomeActivity::class.java)
                     .addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
             )
         }
         finish()
     }
 
-    /** Relanza la app en un proceso nuevo para que todo recargue los datos restaurados. */
     private fun restartApp() {
         packageManager.getLaunchIntentForPackage(packageName)
             ?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)

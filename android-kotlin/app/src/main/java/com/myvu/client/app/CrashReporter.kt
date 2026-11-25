@@ -1,9 +1,7 @@
 package com.myvu.client.app
 
 import android.content.Context
-import android.content.Intent
 import android.os.Looper
-import com.myvu.client.BuildConfig
 import com.myvu.client.core.LogBus
 import java.io.File
 import java.io.FileWriter
@@ -14,25 +12,20 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Global uncaught exception handler and crash shield.
- * 1. Traps unexpected exceptions on both background threads and main UI thread.
- * 2. Writes full diagnostic crash report to local storage and LogBus.
- * 3. Prevents background worker crashes from terminating BLE / App services.
- * 4. Gracefully recovers the app to HomeActivity on critical main thread failures in production.
+ * Global uncaught exception handler and diagnostic reporter.
+ * 1. Captures unexpected exceptions on both background threads and the main UI thread.
+ * 2. Writes full diagnostic crash reports to internal storage (`filesDir/logs`) and [LogBus].
+ * 3. Always delegates to the system default uncaught exception handler so crashes are never swallowed.
  */
 object CrashReporter {
-
-    private var isHandlingCrash = false
-    var enableGracefulRescueInProduction = true
 
     fun install(context: Context) {
         val appCtx = try { context.applicationContext } catch (_: Throwable) { null }
         val defaultHandler = Thread.getDefaultUncaughtExceptionHandler()
 
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
-            var isMain = false
             try {
-                isMain = try {
+                val isMain = try {
                     val mainLooper = Looper.getMainLooper()
                     mainLooper != null && thread == mainLooper.thread
                 } catch (_: Throwable) {
@@ -58,49 +51,14 @@ object CrashReporter {
 
                 LogBus.error(
                     "UNCAUGHT EXCEPTION [mainThread=$isMain, thread='${thread.name}']: " +
-                    "${throwable.javaClass.name}: ${throwable.message}",
+                        "${throwable.javaClass.name}: ${throwable.message}",
                     throwable
                 )
 
                 if (appCtx != null) {
                     saveCrashReportToFile(appCtx, crashLog)
                 }
-
-                // Builds debug: nunca absorber ni "rescatar"; el fallo debe verse completo (logcat + crash_log).
-                if (BuildConfig.DEBUG) {
-                    defaultHandler?.uncaughtException(thread, throwable)
-                    return@setDefaultUncaughtExceptionHandler
-                }
-
-                // If exception occurs on a background worker or async coroutine, absorb safely
-                if (!isMain && appCtx != null) {
-                    LogBus.warn("CrashReporter: Safely absorbed crash on background thread '${thread.name}' to preserve app stability")
-                    try {
-                        com.myvu.client.core.ServiceKeepAliveHelper.ensureServiceRunning(appCtx)
-                    } catch (e: Throwable) {
-                        LogBus.error("CrashReporter: Failed to re-ensure service running", e)
-                    }
-                    return@setDefaultUncaughtExceptionHandler
-                }
-
-                // If on main thread in production and not in recursive crash loop, perform graceful rescue
-                if (isMain && appCtx != null && enableGracefulRescueInProduction && !isHandlingCrash) {
-                    isHandlingCrash = true
-                    LogBus.error("CrashReporter: Initiating graceful rescue on main thread crash...", null)
-
-                    try {
-                        val rescueIntent = Intent(appCtx, com.myvu.client.ui.home.HomeActivity::class.java).apply {
-                            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK)
-                            putExtra("EXTRA_RESCUED_FROM_CRASH", true)
-                        }
-                        appCtx.startActivity(rescueIntent)
-                        android.os.Process.killProcess(android.os.Process.myPid())
-                        return@setDefaultUncaughtExceptionHandler
-                    } catch (e: Exception) {
-                        LogBus.error("CrashReporter: Failed graceful restart", e)
-                    }
-                }
-            } catch (ignored: Throwable) {
+            } catch (_: Throwable) {
                 // Ignore any internal crash reporter exception
             }
 
@@ -118,8 +76,8 @@ object CrashReporter {
             .filter { it.exists() }
     }
 
-    private fun logDir(context: Context): File =
-        File(context.getExternalFilesDir(null) ?: context.filesDir, "logs").apply { mkdirs() }
+    internal fun logDir(context: Context): File =
+        File(context.filesDir, "logs").apply { mkdirs() }
 
     /** Shifts crash_log.txt -> .1 -> .2 ... once it exceeds [maxBytes]; drops the oldest. */
     internal fun rotateIfNeeded(dir: File, maxBytes: Long = MAX_LOG_BYTES) {
@@ -140,8 +98,7 @@ object CrashReporter {
                 writer.appendLine(report)
             }
         } catch (e: Exception) {
-            // LogBus may be the thing failing here: use the platform log directly.
-            android.util.Log.w("CrashReporter", "Could not write crash log: ${e.message}")
+            runCatching { LogBus.warn("CrashReporter: Could not write crash log: ${e.message}") }
         }
     }
 }

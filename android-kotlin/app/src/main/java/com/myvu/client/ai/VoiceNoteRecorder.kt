@@ -14,7 +14,7 @@ import java.util.concurrent.Executors
 
 /**
  * VoiceNoteRecorder manages MediaRecorder audio recording, file saving to
- * context.filesDir/voice_notes/voice_note_<timestamp>.m4a, automatic STT transcription
+ * context.filesDir/voice_notes/voice_note_<timestamp>.m4a, automatic segmented STT transcription
  * via SttProvider / OpenAiTranscriptionClient, and audio playback via MediaPlayer.
  */
 class VoiceNoteRecorder(private val context: Context) {
@@ -45,10 +45,6 @@ class VoiceNoteRecorder(private val context: Context) {
     val isCurrentlyRecording: Boolean get() = isRecording
     val activeAudioFile: File? get() = currentAudioFile
 
-    /**
-     * Starts audio recording to context.filesDir/voice_notes/voice_note_<timestamp>.m4a
-     * @return Output File if recording started successfully, null otherwise.
-     */
     fun startRecording(): File? {
         if (isRecording) {
             LogBus.warn("VoiceNoteRecorder: Already recording, stopping previous session")
@@ -90,7 +86,7 @@ class VoiceNoteRecorder(private val context: Context) {
                 nativeTranscript = null
                 nativeFinished = false
                 val started = androidSpeech.start(
-                    java.util.Locale.getDefault().toLanguageTag(),
+                    Prefs.userLocale(context).toLanguageTag(),
                     onResult = { text ->
                         if (session != nativeSessionId) return@start
                         nativeTranscript = text.trim().ifEmpty { FALLBACK_TRANSCRIPT }
@@ -123,18 +119,12 @@ class VoiceNoteRecorder(private val context: Context) {
         }
     }
 
-    /**
-     * Stops audio recording and triggers asynchronous STT transcription.
-     */
     fun stopRecording(callback: TranscriptionCallback) {
         stopRecording { audioPath, transcript ->
             callback.onComplete(audioPath, transcript)
         }
     }
 
-    /**
-     * Stops audio recording and triggers asynchronous STT transcription with lambda callback.
-     */
     fun stopRecording(onResult: (audioPath: String, transcript: String) -> Unit) {
         if (!isRecording && currentAudioFile == null) {
             onResult("", FALLBACK_TRANSCRIPT)
@@ -183,9 +173,6 @@ class VoiceNoteRecorder(private val context: Context) {
         callback(audioPath, nativeTranscript ?: FALLBACK_TRANSCRIPT)
     }
 
-    /**
-     * Cancels recording and deletes the temporary audio file if it exists.
-     */
     fun cancelRecording() {
         nextNativeSession()
         androidSpeech.cancel()
@@ -213,10 +200,6 @@ class VoiceNoteRecorder(private val context: Context) {
         currentAudioFile = null
     }
 
-    /**
-     * Releases all resources held by this recorder.
-     * Call from Activity.onDestroy() to prevent thread leaks.
-     */
     fun shutdown() {
         cancelRecording()
         stopPlayback()
@@ -224,25 +207,16 @@ class VoiceNoteRecorder(private val context: Context) {
         executor.shutdownNow()
     }
 
-    /**
-     * Returns the duration of the current recording in seconds.
-     */
     fun getRecordingDurationSeconds(): Int {
         if (!isRecording || recordingStartTime == 0L) return 0
         return ((System.currentTimeMillis() - recordingStartTime) / 1000).toInt()
     }
 
-    /**
-     * Plays audio from the given file path using MediaPlayer.
-     */
     fun playAudio(audioPath: String, onCompletion: (() -> Unit)? = null) {
         stopPlayback()
         mediaPlayer = playAudio(context, audioPath, onCompletion)
     }
 
-    /**
-     * Stops any ongoing audio playback.
-     */
     fun stopPlayback() {
         mediaPlayer?.let { player ->
             try {
@@ -267,9 +241,15 @@ class VoiceNoteRecorder(private val context: Context) {
             val storedEndpoint = Prefs.sttEndpoint(context, providerId).trim()
             val endpoint = if (storedEndpoint.isEmpty()) provider.defaultEndpoint else storedEndpoint
             val ignoreSsl = Prefs.ignoreSsl(context)
+            val lang = Prefs.userLocale(context).language.ifBlank { "es" }
 
             val client = OpenAiTranscriptionClient(
-                endpoint, model, apiKey, provider.label, ignoreSsl
+                endpoint = endpoint,
+                model = model,
+                apiKey = apiKey,
+                serviceLabel = provider.label,
+                ignoreSsl = ignoreSsl,
+                customLanguage = lang
             )
 
             if (!client.isConfigured()) {
@@ -277,7 +257,7 @@ class VoiceNoteRecorder(private val context: Context) {
                 return FALLBACK_TRANSCRIPT
             }
 
-            val text = client.transcribeAudioFile(file)
+            val text = client.transcribeAudioFile(file, cacheDir = context.cacheDir)
             if (text.isBlank()) {
                 FALLBACK_TRANSCRIPT
             } else {
@@ -293,9 +273,6 @@ class VoiceNoteRecorder(private val context: Context) {
         const val VOICE_NOTES_DIR = "voice_notes"
         const val FALLBACK_TRANSCRIPT = "[Nota de voz sin transcripción]"
 
-        /**
-         * Helper method to play audio using MediaPlayer.
-         */
         @JvmStatic
         @JvmOverloads
         fun playAudio(

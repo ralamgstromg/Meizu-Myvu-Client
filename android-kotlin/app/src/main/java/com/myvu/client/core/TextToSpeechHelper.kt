@@ -4,12 +4,17 @@ import android.content.Context
 import android.os.Bundle
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import com.myvu.client.ai.pipeline.TextChunker
 import java.util.Locale
 
 /**
  * Text-to-Speech Engine for spoken responses and notifications via connected Bluetooth headphones or speaker.
+ * Long texts are split into sentence chunks so Android TTS starts speaking immediately and never hits
+ * engine length limits.
  */
 object TextToSpeechHelper : TextToSpeech.OnInitListener {
+
+    private const val MAX_CHUNK_CHARS = 240
 
     private var tts: TextToSpeech? = null
     private var appContext: Context? = null
@@ -41,11 +46,6 @@ object TextToSpeechHelper : TextToSpeech.OnInitListener {
         false
     }
 
-    /**
-     * Remembers the application context without binding the engine, so later
-     * speak() calls without a context (chat, headphone gestures) can start it.
-     * Called from MyApp.onCreate().
-     */
     fun attach(context: Context) {
         appContext = context.applicationContext
     }
@@ -61,9 +61,13 @@ object TextToSpeechHelper : TextToSpeech.OnInitListener {
 
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
-            val result = tts?.setLanguage(Locale("es", "CO"))
+            val preferred = appContext?.let { Prefs.userLocale(it) } ?: Locale("es", "CO")
+            val result = tts?.setLanguage(preferred)
             if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
-                tts?.setLanguage(Locale("es", "ES"))
+                val fallback = tts?.setLanguage(Locale("es", "CO"))
+                if (fallback == TextToSpeech.LANG_MISSING_DATA || fallback == TextToSpeech.LANG_NOT_SUPPORTED) {
+                    tts?.setLanguage(Locale("es", "ES"))
+                }
             }
             tts?.setAudioAttributes(
                 android.media.AudioAttributes.Builder()
@@ -77,7 +81,6 @@ object TextToSpeechHelper : TextToSpeech.OnInitListener {
             isInitialized = true
             LogBus.log("TextToSpeechHelper -> TTS Engine initialized successfully")
 
-            // Replay queued utterances in order: the first flushes, the rest queue behind it.
             val queued = synchronized(lock) {
                 pendingUtterances.toList().also { pendingUtterances.clear() }
             }
@@ -86,7 +89,6 @@ object TextToSpeechHelper : TextToSpeech.OnInitListener {
             }
         } else {
             LogBus.warn("TextToSpeechHelper -> Failed to initialize TTS engine (status: $status) -- will retry on next request")
-            // Release the failed engine so the next speak() binds a new one instead of queueing forever.
             runCatching { tts?.shutdown() }
             tts = null
             isInitialized = false
@@ -97,11 +99,6 @@ object TextToSpeechHelper : TextToSpeech.OnInitListener {
         }
     }
 
-    /**
-     * Speaks text aloud through the current active audio device (e.g. Bluetooth headphones).
-     * If context is provided and TTS is not yet instantiated, auto-initializes the engine.
-     * [duck] lowers other audio and raises the music level for the duration of this utterance.
-     */
     fun speak(
         text: String,
         queueMode: Int = TextToSpeech.QUEUE_FLUSH,
@@ -120,18 +117,25 @@ object TextToSpeechHelper : TextToSpeech.OnInitListener {
             init(ctx)
         }
 
-        val id = synchronized(lock) { "tts_${++utteranceSeq}" }
-        if (duck) acquireDucking(id, text)
-
-        if (!isInitialized || tts == null) {
-            synchronized(lock) {
-                // Raw text: normalized once when actually spoken.
-                pendingUtterances.add(PendingUtterance(id, text))
-            }
-            return
+        val chunks = if (text.length <= MAX_CHUNK_CHARS) {
+            listOf(text)
+        } else {
+            TextChunker.splitSentences(text, MAX_CHUNK_CHARS).ifEmpty { listOf(text) }
         }
 
-        playNow(id, text, queueMode)
+        chunks.forEachIndexed { idx, chunk ->
+            val chunkQueueMode = if (idx == 0) queueMode else TextToSpeech.QUEUE_ADD
+            val id = synchronized(lock) { "tts_${++utteranceSeq}" }
+            if (duck) acquireDucking(id, chunk)
+
+            if (!isInitialized || tts == null) {
+                synchronized(lock) {
+                    pendingUtterances.add(PendingUtterance(id, chunk))
+                }
+            } else {
+                playNow(id, chunk, chunkQueueMode)
+            }
+        }
     }
 
     fun stop() {
@@ -140,7 +144,6 @@ object TextToSpeechHelper : TextToSpeech.OnInitListener {
         } catch (e: Exception) {
             LogBus.warn("TextToSpeechHelper: stop failed: ${e.message}")
         }
-        // Engine callbacks may not arrive for queued utterances after stop(); release the ones still playing.
         val stopped = synchronized(lock) {
             val pendingIds = pendingUtterances.map { it.id }.toSet()
             val ids = duckedIds.filter { it !in pendingIds }
@@ -184,7 +187,6 @@ object TextToSpeechHelper : TextToSpeech.OnInitListener {
         }
     }
 
-    /** Releases the audio session for [id] once; repeated engine callbacks for the same id are no-ops. */
     private fun finish(id: String?) {
         if (id == null) return
         val wasDucked = synchronized(lock) { duckedIds.remove(id) }

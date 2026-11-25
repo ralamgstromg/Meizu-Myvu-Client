@@ -10,9 +10,9 @@ import android.content.Context
 import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
+import android.os.Looper
 import com.myvu.client.core.LogBus
 import com.myvu.client.transport.Transport
-import com.myvu.client.transport.TransportListener
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
@@ -35,7 +35,9 @@ open class BleTransport(
 
     private val gattThread: HandlerThread = HandlerThread("myvu-gatt").apply { start() }
     private val gattHandler: Handler = Handler(gattThread.looper)
-    private val queue: GattQueue = GattQueue(gattHandler)
+    private val queue: GattQueue = GattQueue(gattHandler) { op, reason ->
+        handleGattOpFailed(op, reason)
+    }
 
     private var gatt: BluetoothGatt? = null
     private var internalChar: BluetoothGattCharacteristic? = null
@@ -59,14 +61,47 @@ open class BleTransport(
     private val _payloadFlow = MutableSharedFlow<ByteArray>()
     override val payloadFlow: SharedFlow<ByteArray> = _payloadFlow.asSharedFlow()
 
+    @Volatile
     private var disconnectReported: Boolean = false
     private var mtu: Int = DEFAULT_MTU
     private var pendingSubscriptions: Int = 0
     private var connectAttempts: Int = 0
+    private var consecutiveWriteFailures: Int = 0
+    private var lastRequestedPriority: Int = -1
 
     fun internal(): BleMessageChannel? = internalChannel
     fun external(): BleMessageChannel? = externalChannel
     fun hasUrgentCharacteristic(): Boolean = urgentChar != null
+
+    /**
+     * Solicita ajuste de prioridad de conexión BLE (LOW_POWER en reposo, BALANCED/HIGH en ráfagas/audio)
+     * para reducir consumo de batería sin sacrificar latencia cuando hace falta.
+     */
+    fun requestConnectionPriority(priority: Int): Boolean {
+        val g = gatt ?: return false
+        if (!_isConnected) return false
+        if (lastRequestedPriority == priority) return true
+        if (Looper.myLooper() == gattHandler.looper) {
+            return try {
+                val ok = g.requestConnectionPriority(priority)
+                if (ok) lastRequestedPriority = priority
+                ok
+            } catch (e: SecurityException) {
+                LogBus.warn("BLE requestConnectionPriority permission missing: ${e.message}")
+                false
+            }
+        }
+        gattHandler.post {
+            try {
+                if (_isConnected && gatt?.requestConnectionPriority(priority) == true) {
+                    lastRequestedPriority = priority
+                }
+            } catch (e: SecurityException) {
+                LogBus.warn("BLE requestConnectionPriority permission missing: ${e.message}")
+            }
+        }
+        return true
+    }
 
     override fun connect() {
         LogBus.log("BLE connecting to ${device.address}...")
@@ -84,23 +119,32 @@ open class BleTransport(
     }
 
     private fun retryTransientFailure(status: Int): Boolean {
-        if (status != GATT_ERROR_133 || connectAttempts >= MAX_CONNECT_ATTEMPTS) return false
+        if (isReady || disconnectReported) return false
+        if ((status != GATT_ERROR_133 && status != GATT_TIMEOUT_147) || connectAttempts >= MAX_CONNECT_ATTEMPTS) {
+            return false
+        }
         connectAttempts++
-        LogBus.warn("BLE connect failed with GATT_ERROR (133) -- retrying ($connectAttempts/$MAX_CONNECT_ATTEMPTS)")
+        LogBus.warn("BLE connect failed with status=$status -- retrying ($connectAttempts/$MAX_CONNECT_ATTEMPTS)")
         queue.clear()
         gatt?.close()
         gatt = null
-        gattHandler.postDelayed({ openGatt() }, RETRY_DELAY_MS)
+        lastRequestedPriority = -1
+        gattHandler.postDelayed({
+            if (!disconnectReported) openGatt()
+        }, RETRY_DELAY_MS)
         return true
     }
 
     override fun close() {
+        // Evitar que disconnect() asíncrono emita un falso onDisconnected después de un cierre intencional.
+        disconnectReported = true
         heartbeat?.stop()
         heartbeat = null
         internalChannel?.shutdown()
         externalChannel?.shutdown()
         _isConnected = false
         isReady = false
+        lastRequestedPriority = -1
         queue.clear()
         gattHandler.post {
             gatt?.disconnect()
@@ -113,13 +157,17 @@ open class BleTransport(
     private val callback = object : BluetoothGattCallback() {
         override fun onConnectionStateChange(g: BluetoothGatt, status: Int, newState: Int) {
             gattHandler.post {
+                if (disconnectReported) return@post
                 if (newState == BluetoothProfile.STATE_CONNECTED) {
                     _isConnected = true
+                    consecutiveWriteFailures = 0
+                    lastRequestedPriority = -1
                     LogBus.log("BLE connected -- requesting MTU $PREFERRED_MTU")
                     queue.enqueue(GattOp.requestMtu(PREFERRED_MTU))
                 } else if (newState == BluetoothProfile.STATE_DISCONNECTED) {
                     _isConnected = false
                     isReady = false
+                    lastRequestedPriority = -1
                     if (retryTransientFailure(status)) return@post
                     fail(describeDisconnect(status))
                 }
@@ -128,6 +176,7 @@ open class BleTransport(
 
         override fun onMtuChanged(g: BluetoothGatt, newMtu: Int, status: Int) {
             gattHandler.post {
+                if (disconnectReported) return@post
                 val first = (mtu == DEFAULT_MTU)
                 if (status == BluetoothGatt.GATT_SUCCESS) {
                     mtu = newMtu
@@ -139,7 +188,9 @@ open class BleTransport(
                 queue.complete(BluetoothGatt.GATT_SUCCESS)
                 if (first) {
                     gattHandler.postDelayed({
-                        queue.enqueue(GattOp.discoverServices())
+                        if (!disconnectReported && _isConnected) {
+                            queue.enqueue(GattOp.discoverServices())
+                        }
                     }, DISCOVER_DELAY_MS)
                 }
             }
@@ -148,6 +199,7 @@ open class BleTransport(
         override fun onServicesDiscovered(g: BluetoothGatt, status: Int) {
             gattHandler.post {
                 queue.complete(status)
+                if (disconnectReported) return@post
                 if (status != BluetoothGatt.GATT_SUCCESS) {
                     fail("service discovery failed (status=$status)")
                     return@post
@@ -159,6 +211,7 @@ open class BleTransport(
         override fun onDescriptorWrite(g: BluetoothGatt, d: BluetoothGattDescriptor, status: Int) {
             gattHandler.post {
                 queue.complete(status)
+                if (disconnectReported || status != BluetoothGatt.GATT_SUCCESS) return@post
                 pendingSubscriptions--
                 if (pendingSubscriptions == 0) onSubscriptionsComplete()
             }
@@ -166,6 +219,9 @@ open class BleTransport(
 
         override fun onCharacteristicWrite(g: BluetoothGatt, c: BluetoothGattCharacteristic, status: Int) {
             gattHandler.post {
+                if (status == BluetoothGatt.GATT_SUCCESS) {
+                    consecutiveWriteFailures = 0
+                }
                 queue.complete(status)
             }
         }
@@ -182,9 +238,29 @@ open class BleTransport(
         }
     }
 
+    private fun handleGattOpFailed(op: GattOp, reason: String) {
+        if (disconnectReported) return
+        val desc = op.describe()
+        if (desc.startsWith("enableNotifications")) {
+            fail("GATT subscription failed ($desc: $reason)")
+            return
+        }
+        if (desc.startsWith("discoverServices")) {
+            fail("service discovery failed ($reason)")
+            return
+        }
+        if (desc.startsWith("write(")) {
+            consecutiveWriteFailures++
+            if (_isConnected && consecutiveWriteFailures >= MAX_CONSECUTIVE_WRITE_FAILURES) {
+                fail("BLE link unresponsive ($consecutiveWriteFailures consecutive GATT write failures: $reason)")
+            }
+        }
+    }
+
     private fun dispatchNotification(uuid: UUID, value: ByteArray?) {
         if (value == null || value.isEmpty()) return
         val copy = value.clone()
+        consecutiveWriteFailures = 0
         heartbeat?.notifyDataActivity()
         conn.post {
             _payloadFlow.tryEmit(copy)
@@ -270,14 +346,14 @@ open class BleTransport(
         LogBus.log("BLE subscribed to both channels")
         val uc = urgentChar
         if (uc != null) {
-            heartbeat = BleHeartbeat(queue, uc, gattHandler)
+            heartbeat = BleHeartbeat(queue, uc, gattHandler) { _isConnected && !disconnectReported }
             heartbeat?.start()
         } else {
             LogBus.warn("urgent characteristic (0x2022) absent -- no heartbeat, so the glasses' watchdog may drop the link")
         }
 
         conn.postDelayed({
-            if (!_isConnected) return@postDelayed
+            if (!_isConnected || disconnectReported) return@postDelayed
             isReady = true
             try {
                 listener?.onReady(this)
@@ -305,8 +381,10 @@ open class BleTransport(
     private fun fail(reason: String) {
         if (disconnectReported) return
         disconnectReported = true
+        heartbeat?.stop()
         _isConnected = false
         isReady = false
+        lastRequestedPriority = -1
         conn.post {
             try {
                 listener?.onDisconnected(reason)
@@ -326,8 +404,10 @@ open class BleTransport(
         private const val DISCOVER_DELAY_MS = 600L
         private const val LIVENESS_CHECK_MS = 1500L
         private const val GATT_ERROR_133 = 133
+        private const val GATT_TIMEOUT_147 = 147
         private const val MAX_CONNECT_ATTEMPTS = 3
         private const val RETRY_DELAY_MS = 1000L
+        private const val MAX_CONSECUTIVE_WRITE_FAILURES = 4
 
         private fun describeDisconnect(status: Int): String {
             return when (status) {

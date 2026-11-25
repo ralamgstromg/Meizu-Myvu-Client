@@ -14,7 +14,8 @@ import org.json.JSONObject
 data class AgenticExecutionResult(
     val finalAnswer: String,
     val executedActions: List<ExecutedToolAction> = emptyList(),
-    val totalTurns: Int = 1
+    val totalTurns: Int = 1,
+    val failed: Boolean = false
 )
 
 data class ExecutedToolAction(
@@ -27,7 +28,7 @@ data class ExecutedToolAction(
 
 /**
  * Multi-turn autonomous tool orchestrator (ReAct loop).
- * Executes tool calls emitted by Gemini via LiteLLM and feeds observations back into the context
+ * Executes tool calls emitted by the model and feeds observations back into the context
  * until a final user-facing response is generated for the HUD / Chat.
  */
 class AgenticToolExecutor(
@@ -46,16 +47,12 @@ class AgenticToolExecutor(
         val tools = pruneToolsForQuery(userQuery, allTools)
         val messages = mutableListOf<ChatMessage>()
 
-        // 1. System Prompt as first-class message
         if (systemPrompt.isNotBlank()) {
             val fullSys = systemPrompt + SkillRegistry.buildNativeToolsSystemPrompt()
             messages.add(ChatMessage.system(fullSys))
         }
 
-        // 2. Prior conversation history
         messages.addAll(conversationHistory)
-
-        // 3. Current User Question
         messages.add(ChatMessage.user(userQuery))
 
         val executedActions = mutableListOf<ExecutedToolAction>()
@@ -73,36 +70,26 @@ class AgenticToolExecutor(
                 return AgenticExecutionResult(
                     finalAnswer = finalContent ?: "No pude procesar la consulta con el agente.",
                     executedActions = executedActions,
-                    totalTurns = turns
+                    totalTurns = turns,
+                    failed = (finalContent == null && executedActions.isEmpty())
                 )
             }
 
             if (!response.hasToolCalls) {
-                // Final answer reached
                 finalContent = response.content
                 LogBus.log("AgenticToolExecutor: Model produced final content on turn $turns (length: ${finalContent?.length ?: 0})")
                 break
             }
 
-            // Model requested one or more tool calls
             LogBus.log("AgenticToolExecutor: Turn $turns produced ${response.toolCalls.size} tool calls")
-
-            // Append assistant message containing the tool calls
             messages.add(ChatMessage.assistant(content = response.content, toolCalls = response.toolCalls))
 
             for (toolCall in response.toolCalls) {
                 val skillId = SkillToolConverter.toSkillId(toolCall.functionName)
                 val handler = SkillRegistry.getHandler(skillId)
 
-                val argsJson = try {
-                    JSONObject(toolCall.argumentsJson)
-                } catch (e: Exception) {
-                    LogBus.warn("AgenticToolExecutor: Could not parse arguments for ${toolCall.functionName}: ${toolCall.argumentsJson}")
-                    JSONObject()
-                }
+                val argsJson = sanitizeJsonArgs(toolCall.argumentsJson, toolCall.functionName)
 
-                // Sending/calling must be confirmed by the user, not by the model:
-                // tool output (unread messages, web pages) may carry injected instructions.
                 val sensitive = handler != null && SensitiveActionGate.isSensitiveSkill(skillId)
                 val decision = SensitiveActionGate.decide(context, sensitive)
                 if (decision == SensitiveActionGate.Decision.CONFIRM && handler != null) {
@@ -160,7 +147,6 @@ class AgenticToolExecutor(
                 executedActions.add(actionResult)
                 onToolAction?.invoke(actionResult)
 
-                // Append observation back to LLM context as a tool role message
                 val observationPayload = JSONObject()
                     .put("status", if (actionResult.success) "success" else "error")
                     .put("message", actionResult.feedback)
@@ -170,7 +156,6 @@ class AgenticToolExecutor(
             }
         }
 
-        // If turn limit reached without final content, construct summary from actions
         val safeAnswer = if (!finalContent.isNullOrBlank()) {
             finalContent
         } else if (executedActions.isNotEmpty()) {
@@ -192,117 +177,155 @@ class AgenticToolExecutor(
     }
 
     companion object {
+        private const val MAX_FOCUSED_TOOLS = 8
+
+        internal fun sanitizeJsonArgs(raw: String?, functionName: String = ""): JSONObject {
+            val text = raw?.trim().orEmpty()
+            if (text.isEmpty()) return JSONObject()
+            val clean = text
+                .removePrefix("```json")
+                .removePrefix("```JSON")
+                .removePrefix("```")
+                .removeSuffix("```")
+                .trim()
+            val candidate = if (clean.startsWith("{")) {
+                clean
+            } else {
+                val start = clean.indexOf('{')
+                val end = clean.lastIndexOf('}')
+                if (start != -1 && end > start) clean.substring(start, end + 1) else clean
+            }
+            return try {
+                JSONObject(candidate)
+            } catch (e: Exception) {
+                LogBus.warn("AgenticToolExecutor: Could not parse arguments for $functionName: $raw")
+                JSONObject()
+            }
+        }
+
+        /**
+         * Prunes the tool schema list down to high-signal domain tools for small LLMs,
+         * avoiding bloated context windows and wrong tool selection.
+         */
         fun pruneToolsForQuery(query: String, allTools: List<ToolDefinition>): List<ToolDefinition> {
             val q = Normalizer.normalize(query, Normalizer.Form.NFD)
                 .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
                 .lowercase()
                 .trim()
 
-            val selectedToolNames = mutableSetOf<String>()
-
-            // Always add general knowledge, web search and calculator fallback tools
-            selectedToolNames.add("google_search")
-            selectedToolNames.add("wikipedia_search")
-            selectedToolNames.add("duckduckgo_search")
-            selectedToolNames.add("code_calculator_math")
+            val domainTools = linkedSetOf<String>()
 
             // Communication: Calls
             if (q.contains("llama") || q.contains("marcar") || q.contains("contacto") || q.contains("telefono")) {
-                selectedToolNames.add("call_contact")
+                domainTools.add("call_contact")
             }
 
             // Communication: Messaging (WhatsApp, Telegram, Email)
             if (q.contains("whatsapp") || q.contains("mensaje") || q.contains("escribe") || q.contains("telegram") || q.contains("correo") || q.contains("email")) {
-                selectedToolNames.add("send_whatsapp")
-                selectedToolNames.add("send_telegram")
-                selectedToolNames.add("send_email")
-                selectedToolNames.add("unread_whatsapp_summary")
-                selectedToolNames.add("unread_telegram_summary")
-                selectedToolNames.add("unread_emails_summary")
+                domainTools.add("send_whatsapp")
+                domainTools.add("send_telegram")
+                domainTools.add("send_email")
+                domainTools.add("unread_whatsapp_summary")
+                domainTools.add("unread_telegram_summary")
+                domainTools.add("unread_emails_summary")
             }
 
             // Alarms and Timers
             if (q.contains("alarma") || q.contains("temporizador") || q.contains("despiertame") || q.contains("cuenta regresiva")) {
-                selectedToolNames.add("quick_alarm_timer")
+                domainTools.add("quick_alarm_timer")
             }
 
             // Notes and Reminders
             if (q.contains("nota") || q.contains("recordatorio") || q.contains("anota") || q.contains("recuerdame") || q.contains("apunta")) {
-                selectedToolNames.add("create_note")
-                selectedToolNames.add("create_reminder")
+                domainTools.add("create_note")
+                domainTools.add("create_reminder")
             }
 
-            // Recurring routines ("todos los días a las 7 resúmeme la agenda")
+            // Recurring routines
             if (q.contains("todos los dias") || q.contains("cada dia") || q.contains("cada manana") || q.contains("cada noche") ||
                 q.contains("rutina") || q.contains("programa") || q.contains("de lunes a")) {
-                selectedToolNames.add("schedule_routine")
+                domainTools.add("schedule_routine")
             }
 
             // Voice Recorder
             if (q.contains("graba") || q.contains("audio") || q.contains("dictado")) {
-                selectedToolNames.add("ai_voice_recorder")
+                domainTools.add("ai_voice_recorder")
             }
 
             // Calendar and Agenda
-            if (q.contains("reunion") || q.contains("agenda") || q.contains("calendario") || q.contains("evento") || q.contains("cita") || q.contains("compromiso")) {
-                selectedToolNames.add("calendar_events")
-                selectedToolNames.add("smart_agenda_planner")
+            if (q.contains("reunion") || q.contains("agenda") || q.contains("calendario") || q.contains("evento") || q.contains("cita") || q.contains("compromiso") || q.contains("hueco") || q.contains("libre")) {
+                domainTools.add("calendar_events")
+                domainTools.add("smart_agenda_planner")
             }
 
             // Weather
             if (q.contains("clima") || q.contains("temperatura") || q.contains("tiempo") || q.contains("pronostico") || q.contains("lluvia") || q.contains("llover")) {
-                selectedToolNames.add("weather_forecast")
+                domainTools.add("weather_forecast")
             }
 
             // Currency & Finance
             if (q.contains("dolar") || q.contains("euro") || q.contains("peso") || q.contains("moneda") || q.contains("tasa") || q.contains("cambio") || q.contains("cop") || q.contains("usd") || q.contains("eur")) {
-                selectedToolNames.add("currency_rate")
-                selectedToolNames.add("currency_convert")
+                domainTools.add("currency_rate")
+                domainTools.add("currency_convert")
             }
 
             // News / Social
             if (q.contains("noticia") || q.contains("titular") || q.contains("twitter") || q.contains("tweet") || q.contains(" x ")) {
-                selectedToolNames.add("news_search")
-                selectedToolNames.add("x_twitter_search")
+                domainTools.add("news_search")
+                domainTools.add("x_twitter_search")
             }
 
             // Navigation
             if (q.contains("navega") || q.contains("mapa") || q.contains("como llegar") || q.contains("ruta") || q.contains("direccion")) {
-                selectedToolNames.add("hud_navigation")
+                domainTools.add("hud_navigation")
             }
 
             // App opening
             if (q.contains("abre") || q.contains("abrir") || q.contains("lanza") || q.contains("aplicacion") || q.contains("app")) {
-                selectedToolNames.add("open_app")
+                domainTools.add("open_app")
             }
 
             // Translation
             if (q.contains("traduce") || q.contains("traducir") || q.contains("traduccion") || q.contains("en ingles") || q.contains("en frances")) {
-                selectedToolNames.add("smart_translate_hud")
+                domainTools.add("smart_translate_hud")
             }
 
             // OCR / Camera
             if (q.contains("escanea") || q.contains("foto") || q.contains("imagen") || q.contains("texto en") || q.contains("lee la")) {
-                selectedToolNames.add("smart_ocr_scanner")
+                domainTools.add("smart_ocr_scanner")
             }
 
             // History / Memory
             if (q.contains("recuerdas") || q.contains("dijiste") || q.contains("historial") || q.contains("conversacion previa")) {
-                selectedToolNames.add("rag_history_search")
+                domainTools.add("rag_history_search")
             }
 
             // Web summarizer
             if (q.contains("pagina") || q.contains("link") || q.contains("url") || q.contains("web") || q.contains("articulo")) {
-                selectedToolNames.add("web_page_summarizer")
+                domainTools.add("web_page_summarizer")
             }
 
             // Notifications
             if (q.contains("notificacion") || q.contains("notificaciones") || q.contains("avisos")) {
-                selectedToolNames.add("unread_notifications")
+                domainTools.add("unread_notifications")
             }
 
-            val filtered = allTools.filter { tool -> selectedToolNames.contains(tool.name) }
-            return if (filtered.isNotEmpty()) filtered else allTools
+            // Math explicit
+            if (q.contains("calcula") || q.contains("cuanto es") || q.contains("porcentaje") || Regex("\\d+\\s*[+*\\-/]\\s*\\d+").containsMatchIn(q)) {
+                domainTools.add("code_calculator_math")
+            }
+
+            val wantsSearch = domainTools.isEmpty() ||
+                q.contains("busca") || q.contains("investiga") || q.contains("quien es") || q.contains("que es")
+            if (wantsSearch) {
+                domainTools.add("google_search")
+                domainTools.add("wikipedia_search")
+                domainTools.add("duckduckgo_search")
+                domainTools.add("code_calculator_math")
+            }
+
+            val filtered = allTools.filter { tool -> domainTools.contains(tool.name) }
+            return if (filtered.isNotEmpty()) filtered.take(MAX_FOCUSED_TOOLS) else allTools.take(MAX_FOCUSED_TOOLS)
         }
     }
 }

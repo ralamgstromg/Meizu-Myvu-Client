@@ -5,6 +5,7 @@ import android.content.Intent
 import android.widget.Toast
 import com.myvu.client.app.feature.TouchGestureManager
 import com.myvu.client.health.HealthService
+import com.myvu.client.hud.ContextualHudWorker
 import com.myvu.client.service.BluetoothDeviceManager
 import com.myvu.client.service.MyvuService
 import com.myvu.client.service.ServiceWatchdogReceiver
@@ -28,15 +29,17 @@ object TotalDisconnectHelper {
         // 1. Disable auto-reconnect permanently until user explicitly requests connection again
         Prefs.setAutoReconnectEnabled(context, false)
 
-        // 2. Cancel watchdog alarm and any keep-alive mechanisms
+        // 2. Cancel watchdog alarm, HUD worker and any keep-alive mechanisms
         ServiceWatchdogReceiver.cancelWatchdog(context)
+        ContextualHudWorker.cancel(context)
 
-        // 3. Immediately release any Bluetooth SCO audio channels
+        // 3. Immediately release any Bluetooth SCO audio channels and idle TTS engine
         TouchGestureManager.releaseBluetoothSco(context)
+        TextToSpeechHelper.shutdown()
 
-        // 4. Inactivate hardware sensors (step counter / detector)
+        // 4. Inactivate hardware sensors (step counter / detector) without allocating if unused
         try {
-            HealthService.getInstance(context).unregisterHardwareSensor()
+            HealthService.syncWithConnectedDevices(context, hasConnectedDevice = false)
         } catch (e: Exception) {
             LogBus.warn("TotalDisconnectHelper: Error unregistering health sensor: ${e.message}")
         }

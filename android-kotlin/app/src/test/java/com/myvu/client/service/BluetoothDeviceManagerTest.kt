@@ -3,6 +3,8 @@ package com.myvu.client.service
 import android.bluetooth.BluetoothClass
 import com.myvu.client.data.BluetoothDeviceType
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BluetoothDeviceManagerTest {
@@ -49,32 +51,32 @@ class BluetoothDeviceManagerTest {
             name = "MYVU Glasses",
             notificationMode = com.myvu.client.data.DeviceNotificationMode.BOTH.name
         )
-        org.junit.Assert.assertTrue(bothDev.isVisualNotificationEnabled())
-        org.junit.Assert.assertTrue(bothDev.isAudioNotificationEnabled())
+        assertTrue(bothDev.isVisualNotificationEnabled())
+        assertTrue(bothDev.isAudioNotificationEnabled())
 
         val visualOnlyDev = com.myvu.client.data.BluetoothDeviceEntity(
             macAddress = "AA:BB:CC:DD:EE:02",
             name = "Silent HUD Glasses",
             notificationMode = com.myvu.client.data.DeviceNotificationMode.VISUAL_ONLY.name
         )
-        org.junit.Assert.assertTrue(visualOnlyDev.isVisualNotificationEnabled())
-        org.junit.Assert.assertFalse(visualOnlyDev.isAudioNotificationEnabled())
+        assertTrue(visualOnlyDev.isVisualNotificationEnabled())
+        assertFalse(visualOnlyDev.isAudioNotificationEnabled())
 
         val audioOnlyDev = com.myvu.client.data.BluetoothDeviceEntity(
             macAddress = "AA:BB:CC:DD:EE:03",
             name = "Sony Headphones",
             notificationMode = com.myvu.client.data.DeviceNotificationMode.AUDIO_ONLY.name
         )
-        org.junit.Assert.assertFalse(audioOnlyDev.isVisualNotificationEnabled())
-        org.junit.Assert.assertTrue(audioOnlyDev.isAudioNotificationEnabled())
+        assertFalse(audioOnlyDev.isVisualNotificationEnabled())
+        assertTrue(audioOnlyDev.isAudioNotificationEnabled())
 
         val noneDev = com.myvu.client.data.BluetoothDeviceEntity(
             macAddress = "AA:BB:CC:DD:EE:04",
             name = "Muted Device",
             notificationMode = com.myvu.client.data.DeviceNotificationMode.NONE.name
         )
-        org.junit.Assert.assertFalse(noneDev.isVisualNotificationEnabled())
-        org.junit.Assert.assertFalse(noneDev.isAudioNotificationEnabled())
+        assertFalse(noneDev.isVisualNotificationEnabled())
+        assertFalse(noneDev.isAudioNotificationEnabled())
     }
 
     @Test
@@ -122,7 +124,7 @@ class BluetoothDeviceManagerTest {
             batteryLevel = 80
         )
         assertEquals(80, entity.batteryLevel)
-        org.junit.Assert.assertFalse(entity.isPrimary)
+        assertFalse(entity.isPrimary)
     }
 
     @Test
@@ -132,9 +134,34 @@ class BluetoothDeviceManagerTest {
             name = "MYVU Glasses",
             isPrimary = true
         )
-        org.junit.Assert.assertTrue(primaryEntity.isPrimary)
+        assertTrue(primaryEntity.isPrimary)
 
         val updated = primaryEntity.copy(isPrimary = false)
-        org.junit.Assert.assertFalse(updated.isPrimary)
+        assertFalse(updated.isPrimary)
+    }
+
+    @Test
+    fun ignoresClassicAclDisconnectWhileGlassesBleReady() {
+        assertTrue(
+            BluetoothDeviceManager.shouldIgnoreClassicAclDisconnect(
+                mac = "aa:bb:cc:dd:ee:01",
+                targetGlassesMac = "AA:BB:CC:DD:EE:01",
+                bleState = ConnectionState.READY
+            )
+        )
+        assertFalse(
+            BluetoothDeviceManager.shouldIgnoreClassicAclDisconnect(
+                mac = "aa:bb:cc:dd:ee:01",
+                targetGlassesMac = "AA:BB:CC:DD:EE:01",
+                bleState = ConnectionState.FAILED
+            )
+        )
+        assertFalse(
+            BluetoothDeviceManager.shouldIgnoreClassicAclDisconnect(
+                mac = "11:22:33:44:55:66",
+                targetGlassesMac = "AA:BB:CC:DD:EE:01",
+                bleState = ConnectionState.READY
+            )
+        )
     }
 }

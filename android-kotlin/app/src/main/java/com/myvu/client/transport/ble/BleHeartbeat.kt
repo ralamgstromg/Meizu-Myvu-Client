@@ -8,7 +8,8 @@ class BleHeartbeat @JvmOverloads constructor(
     private val queue: GattQueue?,
     private val urgentChar: BluetoothGattCharacteristic?,
     scheduler: Scheduler? = null,
-    timeProvider: TimeProvider? = null
+    timeProvider: TimeProvider? = null,
+    private val isLinkActive: (() -> Boolean)? = null
 ) {
     interface Scheduler {
         fun postDelayed(runnable: Runnable, delayMs: Long)
@@ -22,11 +23,18 @@ class BleHeartbeat @JvmOverloads constructor(
     private val scheduler: Scheduler = scheduler ?: HandlerScheduler(null)
     private val timeProvider: TimeProvider = timeProvider ?: TimeProvider { System.currentTimeMillis() }
 
-    constructor(queue: GattQueue?, urgentChar: BluetoothGattCharacteristic?, gatt: Handler) : this(
+    @JvmOverloads
+    constructor(
+        queue: GattQueue?,
+        urgentChar: BluetoothGattCharacteristic?,
+        gatt: Handler,
+        isLinkActive: (() -> Boolean)? = null
+    ) : this(
         queue,
         urgentChar,
         HandlerScheduler(gatt),
-        null
+        null,
+        isLinkActive
     )
 
     var isRunning: Boolean = false
@@ -37,6 +45,10 @@ class BleHeartbeat @JvmOverloads constructor(
     private val tick = object : Runnable {
         override fun run() {
             if (!isRunning) return
+            if (isLinkActive != null && !isLinkActive.invoke()) {
+                stop()
+                return
+            }
             if (queue != null && urgentChar != null) {
                 queue.enqueue(GattOp.write(urgentChar, HEARTBEAT_DATA))
             }
@@ -72,6 +84,7 @@ class BleHeartbeat @JvmOverloads constructor(
 
     fun stop() {
         isRunning = false
+        count = 0
         scheduler.removeCallbacks(tick)
     }
 

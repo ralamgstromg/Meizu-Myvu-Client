@@ -6,7 +6,10 @@ import com.myvu.client.core.LogBus
 import java.util.ArrayDeque
 import java.util.Deque
 
-class GattQueue(private val gatt: Handler) {
+class GattQueue @JvmOverloads constructor(
+    private val gatt: Handler,
+    private val onOpFailed: ((GattOp, String) -> Unit)? = null
+) {
 
     private val queue: Deque<GattOp> = ArrayDeque()
     private var connection: BluetoothGatt? = null
@@ -19,6 +22,7 @@ class GattQueue(private val gatt: Handler) {
         LogBus.warn("GATT op timed out: ${op.describe()}")
         pending = null
         retries = 0
+        onOpFailed?.invoke(op, "timeout")
         dispatchNext()
     }
 
@@ -45,6 +49,9 @@ class GattQueue(private val gatt: Handler) {
         }
         pending = null
         retries = 0
+        if (status != BluetoothGatt.GATT_SUCCESS) {
+            onOpFailed?.invoke(op, "status=$status")
+        }
         dispatchNext()
     }
 
@@ -55,6 +62,7 @@ class GattQueue(private val gatt: Handler) {
         val g = connection
         if (g == null) {
             LogBus.warn("dropping ${op.describe()}: no GATT connection")
+            onOpFailed?.invoke(op, "no GATT connection")
             return
         }
 
@@ -69,6 +77,7 @@ class GattQueue(private val gatt: Handler) {
             } else {
                 LogBus.warn("giving up on ${op.describe()} after $MAX_RETRIES retries")
                 retries = 0
+                onOpFailed?.invoke(op, "retries_exhausted")
                 dispatchNext()
             }
             return
@@ -82,13 +91,14 @@ class GattQueue(private val gatt: Handler) {
             gatt.removeCallbacks(watchdog)
             queue.clear()
             pending = null
+            retries = 0
             connection = null
         }
     }
 
     companion object {
         private const val WATCHDOG_MS = 5000L
-        private const val MAX_RETRIES = 5
-        private const val RETRY_DELAY_MS = 30L
+        private const val MAX_RETRIES = 8
+        private const val RETRY_DELAY_MS = 60L
     }
 }

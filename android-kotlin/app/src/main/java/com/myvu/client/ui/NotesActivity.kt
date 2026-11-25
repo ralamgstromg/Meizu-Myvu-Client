@@ -6,43 +6,85 @@ import android.app.TimePickerDialog
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
-import android.view.LayoutInflater
-import android.view.View
-import android.view.ViewGroup
-import android.widget.ImageButton
-import android.widget.LinearLayout
-import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
-import androidx.lifecycle.lifecycleScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Tab
+import androidx.compose.material3.TabRow
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import androidx.core.widget.doOnTextChanged
-import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
-import com.google.android.material.appbar.MaterialToolbar
-import com.google.android.material.button.MaterialButton
-import com.google.android.material.button.MaterialButtonToggleGroup
-import com.google.android.material.chip.Chip
-import com.google.android.material.chip.ChipGroup
-import com.google.android.material.floatingactionbutton.FloatingActionButton
-import com.google.android.material.tabs.TabLayout
-import com.google.android.material.textfield.TextInputEditText
+import androidx.lifecycle.lifecycleScope
 import com.myvu.client.R
 import com.myvu.client.ai.VoiceNoteRecorder
-import com.myvu.client.core.EdgeToEdgeHelper
-import com.myvu.client.core.setMarkdown
+import com.myvu.client.core.LockScreenHelper
 import com.myvu.client.database.Note
 import com.myvu.client.database.NoteRepository
 import com.myvu.client.database.Reminder
 import com.myvu.client.database.ReminderRepository
 import com.myvu.client.reminder.ReminderScheduler
+import com.myvu.client.service.ConnectionState
+import com.myvu.client.service.MyvuService
+import com.myvu.client.ui.components.EmptyStateCard
+import com.myvu.client.ui.components.MyvuSearchField
+import com.myvu.client.ui.components.MyvuTopBar
+import com.myvu.client.ui.components.StatusPill
+import com.myvu.client.ui.theme.MyvuTheme
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
@@ -54,136 +96,178 @@ class NotesActivity : AppCompatActivity() {
     private lateinit var reminderRepo: ReminderRepository
     private lateinit var voiceRecorder: VoiceNoteRecorder
 
-    private lateinit var pageNotes: View
-    private lateinit var pageReminders: View
-    private lateinit var txtSearchNotes: TextInputEditText
-    private lateinit var chipGroupFilter: ChipGroup
-    private lateinit var txtNewNote: TextInputEditText
-    private lateinit var txtNewReminder: TextInputEditText
-    private lateinit var btnPickTime: MaterialButton
-    private lateinit var rvNotes: RecyclerView
-    private lateinit var rvReminders: RecyclerView
+    private var selectedTab by mutableIntStateOf(0) // 0 = Notas, 1 = Recordatorios
+    private var filterMode by mutableStateOf("ALL") // ALL, TEXT, VOICE, REMINDERS, PENDING
+    private var searchQuery by mutableStateOf("")
+    private var notes by mutableStateOf<List<Note>>(emptyList())
+    private var reminders by mutableStateOf<List<Reminder>>(emptyList())
+    private var glassesBattery by mutableStateOf<Int?>(null)
 
-    private var isFabMenuOpen = false
-    private lateinit var fabMain: FloatingActionButton
-    private lateinit var fabMenu: View
-    private lateinit var fabNewText: View
-    private lateinit var fabNewVoice: View
-    private lateinit var fabNewReminder: View
+    private var editingNoteDialog by mutableStateOf<Pair<Note?, Boolean>?>(null)
+    private var editingReminderDialog by mutableStateOf<Reminder?>(null)
+    private var showReminderDialog by mutableStateOf(false)
 
-    private val noteAdapter = NoteAdapter()
-    private val reminderAdapter = ReminderAdapter()
     private var searchJob: Job? = null
-    private val SEARCH_DEBOUNCE_MS = 250L
-
-    private var selectedTime: Calendar = Calendar.getInstance()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        com.myvu.client.core.LockScreenHelper.setupShowWhenLocked(this)
-        setContentView(R.layout.activity_notes)
-
-        val toolbar = findViewById<MaterialToolbar>(R.id.toolbarNotes)
-        val navigateToDashboard = {
-            if (isTaskRoot) {
-                val intent = Intent(this, com.myvu.client.ui.chat.ChatActivity::class.java)
-                intent.addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
-                startActivity(intent)
-            }
-            finish()
-        }
-        toolbar.setNavigationOnClickListener { navigateToDashboard() }
-        findViewById<View?>(R.id.btnNotesDrawer)?.setOnClickListener { navigateToDashboard() }
-        findViewById<View?>(R.id.btnNotesDevices)?.setOnClickListener {
-            DeviceManagementBottomSheet.show(supportFragmentManager)
-        }
+        enableEdgeToEdge()
+        LockScreenHelper.setupShowWhenLocked(this)
 
         noteRepo = NoteRepository(this)
         reminderRepo = ReminderRepository(this)
         voiceRecorder = VoiceNoteRecorder(this)
 
-        pageNotes = findViewById(R.id.pageNotes)
-        pageReminders = findViewById(R.id.pageReminders)
-        txtSearchNotes = findViewById(R.id.txtSearchNotes)
-        chipGroupFilter = findViewById(R.id.chipGroupFilter)
-        txtNewNote = findViewById(R.id.txtNewNote)
-        txtNewReminder = findViewById(R.id.txtNewReminder)
-        btnPickTime = findViewById(R.id.btnPickTime)
-
-        rvNotes = findViewById(R.id.rvNotes)
-        rvReminders = findViewById(R.id.rvReminders)
-
-        rvNotes.layoutManager = LinearLayoutManager(this)
-        rvReminders.layoutManager = LinearLayoutManager(this)
-
-        rvNotes.adapter = noteAdapter
-        rvReminders.adapter = reminderAdapter
-
-        setupTabs()
-        setupSearchAndFilter()
-        setupActions()
-        setupSpeedDialFab()
-
-        val fabCluster = findViewById<View>(R.id.fabCluster)
-        EdgeToEdgeHelper.setupEdgeToEdge(
-            activity = this,
-            topBar = toolbar,
-            bottomBar = fabCluster,
-            scrollContents = listOf(rvNotes, rvReminders)
-        )
-
-        loadData()
-        updateGlassesBatteryBadge()
-
         handleIntent(intent)
-    }
 
-    private fun setupSpeedDialFab() {
-        fabMain = findViewById(R.id.fabMain)
-        fabMenu = findViewById(R.id.fabMenu)
-        fabNewText = findViewById(R.id.fabNewText)
-        fabNewVoice = findViewById(R.id.fabNewVoice)
-        fabNewReminder = findViewById(R.id.fabNewReminder)
-
-        fabMain.setOnClickListener {
-            isFabMenuOpen = !isFabMenuOpen
-            if (isFabMenuOpen) {
-                fabMenu.visibility = View.VISIBLE
-                fabMain.animate().rotation(45f).setDuration(200).start()
-            } else {
-                fabMenu.visibility = View.GONE
-                fabMain.animate().rotation(0f).setDuration(200).start()
+        setContent {
+            MyvuTheme {
+                NotesScreen(
+                    selectedTab = selectedTab,
+                    filterMode = filterMode,
+                    searchQuery = searchQuery,
+                    notes = notes,
+                    reminders = reminders,
+                    glassesBattery = glassesBattery,
+                    editingNoteDialog = editingNoteDialog,
+                    showReminderDialog = showReminderDialog,
+                    editingReminderDialog = editingReminderDialog,
+                    onBack = { finish() },
+                    onOpenDevices = { DeviceManagementBottomSheet.show(supportFragmentManager) },
+                    onRefreshBattery = {
+                        val conn = MyvuService.activeConnection()
+                        if (conn != null && conn.state() == ConnectionState.READY) {
+                            conn.queryBatteryInfo(force = true)
+                            Toast.makeText(this, "Actualizando batería de gafas...", Toast.LENGTH_SHORT).show()
+                        } else {
+                            Toast.makeText(this, "Gafas desconectadas", Toast.LENGTH_SHORT).show()
+                        }
+                    },
+                    onTabSelect = { tab -> selectedTab = tab },
+                    onFilterChange = { mode ->
+                        filterMode = mode
+                        if (mode == "REMINDERS" || mode == "PENDING") selectedTab = 1
+                        else if (mode == "TEXT" || mode == "VOICE") selectedTab = 0
+                        performSearch()
+                    },
+                    onSearchChange = { q ->
+                        searchQuery = q
+                        performSearch()
+                    },
+                    onOpenDetail = { type, id -> openNoteDetail(type, id) },
+                    onPlayAudio = { path ->
+                        voiceRecorder.playAudio(path) {}
+                    },
+                    onDeleteNote = { note ->
+                        noteRepo.deleteNote(note.id)
+                        performSearch()
+                        Toast.makeText(this, "Nota eliminada", Toast.LENGTH_SHORT).show()
+                    },
+                    onDeleteReminder = { rem ->
+                        ReminderScheduler.cancelReminder(this, rem.alarmRequestCode)
+                        reminderRepo.deleteReminder(rem.id)
+                        performSearch()
+                        Toast.makeText(this, "Recordatorio eliminado", Toast.LENGTH_SHORT).show()
+                    },
+                    onNewTextNote = { editingNoteDialog = null to false },
+                    onNewVoiceNote = { editingNoteDialog = null to true },
+                    onNewReminder = { editingReminderDialog = null; showReminderDialog = true },
+                    onDismissNoteDialog = { editingNoteDialog = null },
+                    onSaveNote = { existing, title, body, type, audioPath, durationSec, tags ->
+                        if (existing == null || existing.id == 0L) {
+                            noteRepo.createNote(
+                                title = title,
+                                body = body,
+                                type = type,
+                                audioPath = audioPath,
+                                durationSec = durationSec,
+                                tags = tags
+                            )
+                        } else {
+                            existing.title = title
+                            existing.body = body
+                            existing.type = type
+                            existing.audioPath = audioPath
+                            existing.durationSec = durationSec
+                            existing.tags = tags
+                            noteRepo.update(existing)
+                        }
+                        editingNoteDialog = null
+                        performSearch()
+                        Toast.makeText(this, "Nota guardada", Toast.LENGTH_SHORT).show()
+                    },
+                    onDismissReminderDialog = { showReminderDialog = false; editingReminderDialog = null },
+                    onSaveReminder = { existing, title, body, triggerAt ->
+                        if (existing == null || existing.id == 0L) {
+                            val created = reminderRepo.createReminder(title, body, triggerAt)
+                            if (created != null) {
+                                ReminderScheduler.scheduleReminder(this, created.id, triggerAt, created.alarmRequestCode)
+                            }
+                        } else {
+                            existing.title = title
+                            existing.body = body
+                            existing.triggerAt = triggerAt
+                            reminderRepo.update(existing)
+                            ReminderScheduler.scheduleReminder(this, existing.id, triggerAt, existing.alarmRequestCode)
+                        }
+                        showReminderDialog = false
+                        editingReminderDialog = null
+                        performSearch()
+                        Toast.makeText(this, "Recordatorio guardado", Toast.LENGTH_SHORT).show()
+                    },
+                    voiceRecorder = voiceRecorder,
+                    hasMicPermission = {
+                        ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED
+                    },
+                    requestMicPermission = {
+                        ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 101)
+                    },
+                    pickDate = { cal, onPicked ->
+                        DatePickerDialog(
+                            this,
+                            { _, y, m, d ->
+                                cal.set(Calendar.YEAR, y)
+                                cal.set(Calendar.MONTH, m)
+                                cal.set(Calendar.DAY_OF_MONTH, d)
+                                onPicked(cal.timeInMillis)
+                            },
+                            cal.get(Calendar.YEAR),
+                            cal.get(Calendar.MONTH),
+                            cal.get(Calendar.DAY_OF_MONTH)
+                        ).show()
+                    },
+                    pickTime = { cal, onPicked ->
+                        TimePickerDialog(
+                            this,
+                            { _, h, min ->
+                                cal.set(Calendar.HOUR_OF_DAY, h)
+                                cal.set(Calendar.MINUTE, min)
+                                cal.set(Calendar.SECOND, 0)
+                                onPicked(cal.timeInMillis)
+                            },
+                            cal.get(Calendar.HOUR_OF_DAY),
+                            cal.get(Calendar.MINUTE),
+                            true
+                        ).show()
+                    }
+                )
             }
         }
 
-        fabNewText.setOnClickListener {
-            closeFabMenu()
-            showNoteDialog(startInVoiceMode = false)
-        }
-
-        fabNewVoice.setOnClickListener {
-            closeFabMenu()
-            showNoteDialog(startInVoiceMode = true)
-        }
-
-        fabNewReminder.setOnClickListener {
-            closeFabMenu()
-            showReminderDialog()
-        }
-    }
-
-    private fun closeFabMenu() {
-        if (isFabMenuOpen) {
-            isFabMenuOpen = false
-            fabMenu.visibility = View.GONE
-            fabMain.animate().rotation(0f).setDuration(200).start()
-        }
+        performSearch()
+        updateBattery()
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         handleIntent(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        performSearch()
+        updateBattery()
     }
 
     override fun onDestroy() {
@@ -193,643 +277,534 @@ class NotesActivity : AppCompatActivity() {
 
     private fun handleIntent(intent: Intent?) {
         if (intent == null) return
-        if (intent.getBooleanExtra("SHOW_REMINDERS", false) || intent.getStringExtra("EXTRA_FILTER") == "REMINDERS") {
-            chipGroupFilter.check(R.id.chipFilterReminders)
+        if (intent.getBooleanExtra("SHOW_REMINDERS", false) ||
+            intent.getStringExtra("EXTRA_FILTER") == "REMINDERS" ||
+            intent.getStringExtra("PAGE") == "REMINDERS"
+        ) {
+            filterMode = "REMINDERS"
+            selectedTab = 1
         }
         if (intent.getBooleanExtra("AUTO_RECORD_VOICE", false)) {
             intent.putExtra("AUTO_RECORD_VOICE", false)
-            showNoteDialog(startInVoiceMode = true)
+            editingNoteDialog = null to true
         }
     }
 
-    private fun setupTabs() {
-        val tabs: TabLayout = findViewById(R.id.tabsNotes)
-        tabs.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
-            override fun onTabSelected(tab: TabLayout.Tab) {
-                if (tab.position == 0) {
-                    pageNotes.visibility = View.VISIBLE
-                    pageReminders.visibility = View.GONE
-                } else {
-                    pageNotes.visibility = View.GONE
-                    pageReminders.visibility = View.VISIBLE
-                }
-            }
-            override fun onTabUnselected(tab: TabLayout.Tab) {}
-            override fun onTabReselected(tab: TabLayout.Tab) {}
-        })
-    }
-
-    private fun setupSearchAndFilter() {
-        txtSearchNotes.doOnTextChanged { _, _, _, _ ->
-            performSearch()
-        }
-
-        chipGroupFilter.setOnCheckedStateChangeListener { _, _ ->
-            performSearch()
-        }
-    }
-
-    /** Debounced and off the main thread: each keystroke cancels the pending query and restarts the wait. */
     private fun performSearch() {
         searchJob?.cancel()
         searchJob = lifecycleScope.launch {
-            delay(SEARCH_DEBOUNCE_MS)
-            val query = txtSearchNotes.text?.toString()?.trim() ?: ""
-            val checkedId = chipGroupFilter.checkedChipId
-            val (notes, reminders) = withContext(Dispatchers.IO) { searchFor(checkedId, query) }
-            showSearchResults(checkedId, notes, reminders)
+            delay(200L)
+            val q = searchQuery.trim()
+            val mode = filterMode
+            val (nList, rList) = withContext(Dispatchers.IO) {
+                when (mode) {
+                    "TEXT" -> noteRepo.search(q, "TEXT") to emptyList()
+                    "VOICE" -> noteRepo.search(q, "VOICE") to emptyList()
+                    "REMINDERS" -> emptyList<Note>() to reminderRepo.search(q, "ALL")
+                    "PENDING" -> emptyList<Note>() to reminderRepo.search(q, "PENDING")
+                    else -> noteRepo.search(q, "ALL") to reminderRepo.search(q, "ALL")
+                }
+            }
+            notes = nList
+            reminders = rList
         }
     }
 
-    private fun searchFor(checkedId: Int, query: String): Pair<List<Note>, List<Reminder>> = when (checkedId) {
-        R.id.chipFilterText -> noteRepo.search(query, "TEXT") to emptyList()
-        R.id.chipFilterVoice -> noteRepo.search(query, "VOICE") to emptyList()
-        R.id.chipFilterReminders -> emptyList<Note>() to reminderRepo.search(query, "ALL")
-        R.id.chipFilterPending -> emptyList<Note>() to reminderRepo.search(query, "PENDING")
-        else -> noteRepo.search(query, "ALL") to reminderRepo.search(query, "ALL") // chipFilterAll or default
-    }
-
-    private fun showSearchResults(checkedId: Int, notes: List<Note>, reminders: List<Reminder>) {
-        val tabs: TabLayout = findViewById(R.id.tabsNotes)
-        if (checkedId == R.id.chipFilterReminders || checkedId == R.id.chipFilterPending) {
-            tabs.getTabAt(1)?.select()
-        } else if (checkedId == R.id.chipFilterText || checkedId == R.id.chipFilterVoice) {
-            tabs.getTabAt(0)?.select()
-        }
-
-        noteAdapter.setNotes(notes)
-        reminderAdapter.setReminders(reminders)
-    }
-
-    private fun setupActions() {
-        findViewById<View>(R.id.btnAddNote).setOnClickListener {
-            val text = txtNewNote.text?.toString()?.trim() ?: ""
-            if (text.isNotEmpty()) {
-                showNoteDialog(Note(body = text))
-                txtNewNote.setText("")
-            } else {
-                showNoteDialog(null)
-            }
-        }
-
-        btnPickTime.setOnClickListener {
-            val now = Calendar.getInstance()
-            TimePickerDialog(this, { _, hourOfDay, minute ->
-                selectedTime = Calendar.getInstance().apply {
-                    set(Calendar.HOUR_OF_DAY, hourOfDay)
-                    set(Calendar.MINUTE, minute)
-                    set(Calendar.SECOND, 0)
-                    if (timeInMillis <= System.currentTimeMillis()) {
-                        add(Calendar.DAY_OF_YEAR, 1)
-                    }
-                }
-                val sdf = SimpleDateFormat("HH:mm", Locale.getDefault())
-                btnPickTime.text = "Hora: " + sdf.format(selectedTime.time)
-            }, now.get(Calendar.HOUR_OF_DAY), now.get(Calendar.MINUTE), true).show()
-        }
-
-        findViewById<View>(R.id.btnAddReminder).setOnClickListener {
-            val text = txtNewReminder.text?.toString()?.trim() ?: ""
-            if (text.isNotEmpty()) {
-                val triggerAt = selectedTime.timeInMillis
-                showReminderDialog(Reminder(body = text, triggerAt = triggerAt))
-                txtNewReminder.setText("")
-            } else {
-                showReminderDialog(null)
-            }
-        }
-    }
-
-    private fun loadData() {
-        performSearch()
-    }
-
-    private fun loadNotes() {
-        performSearch()
-    }
-
-    private fun loadReminders() {
-        performSearch()
-    }
-
-    fun showNoteDialog(existingNote: Note? = null, startInVoiceMode: Boolean = false) {
-        val view = LayoutInflater.from(this).inflate(R.layout.dialog_edit_note, null)
-        val dialog = AlertDialog.Builder(this)
-            .setView(view)
-            .create()
-        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
-
-        var currentNote: Note? = existingNote
-
-        val lblTitle: TextView = view.findViewById(R.id.lblDialogNoteTitle)
-        val txtTitle: TextInputEditText = view.findViewById(R.id.txtNoteTitle)
-        val toggleType: MaterialButtonToggleGroup = view.findViewById(R.id.toggleNoteType)
-        val btnTypeText: MaterialButton = view.findViewById(R.id.btnTypeText)
-        val btnTypeVoice: MaterialButton = view.findViewById(R.id.btnTypeVoice)
-        val layoutVoice: LinearLayout = view.findViewById(R.id.layoutVoiceSection)
-        val btnRecordVoice: MaterialButton = view.findViewById(R.id.btnRecordVoice)
-        val btnPlayAudio: MaterialButton = view.findViewById(R.id.btnPlayAudio)
-        val lblVoiceStatus: TextView = view.findViewById(R.id.lblVoiceStatus)
-        val txtBody: TextInputEditText = view.findViewById(R.id.txtNoteBody)
-        val txtTags: TextInputEditText = view.findViewById(R.id.txtNoteTags)
-        val btnDelete: MaterialButton = view.findViewById(R.id.btnDeleteNote)
-        val btnCancel: MaterialButton = view.findViewById(R.id.btnCancelNote)
-        val btnSave: MaterialButton = view.findViewById(R.id.btnSaveNote)
-
-        var audioPath: String? = currentNote?.audioPath
-        var durationSec: Int = currentNote?.durationSec ?: 0
-
-        lblTitle.text = if (currentNote == null || currentNote!!.id == 0L) "Nueva Nota" else "Editar Nota"
-        txtTitle.setText(currentNote?.title ?: "")
-        txtBody.setText(currentNote?.body ?: "")
-        txtTags.setText(currentNote?.tags ?: "")
-
-        if (currentNote?.type == "VOICE" || (currentNote == null && startInVoiceMode)) {
-            toggleType.check(R.id.btnTypeVoice)
-            layoutVoice.visibility = View.VISIBLE
-        } else {
-            toggleType.check(R.id.btnTypeText)
-            layoutVoice.visibility = View.GONE
-        }
-
-        if (!audioPath.isNullOrEmpty()) {
-            btnPlayAudio.visibility = View.VISIBLE
-            lblVoiceStatus.text = "Nota de voz grabada"
-        }
-
-        btnDelete.visibility = if (currentNote == null || currentNote!!.id == 0L) View.GONE else View.VISIBLE
-
-        toggleType.addOnButtonCheckedListener { _, checkedId, isChecked ->
-            if (isChecked) {
-                if (checkedId == R.id.btnTypeVoice) {
-                    layoutVoice.visibility = View.VISIBLE
-                } else {
-                    layoutVoice.visibility = View.GONE
-                }
-            }
-        }
-
-        btnRecordVoice.setOnClickListener {
-            if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                ActivityCompat.requestPermissions(this, arrayOf(Manifest.permission.RECORD_AUDIO), 101)
-                return@setOnClickListener
-            }
-
-            if (voiceRecorder.isCurrentlyRecording) {
-                btnRecordVoice.text = "Transcribiendo..."
-                btnRecordVoice.isEnabled = false
-                voiceRecorder.stopRecording { path, transcript ->
-                    audioPath = path
-                    durationSec = voiceRecorder.getRecordingDurationSeconds()
-                    val newBody: String
-                    if (transcript.isNotBlank()) {
-                        val currentText = txtBody.text?.toString() ?: ""
-                        newBody = if (currentText.isBlank()) transcript else "$currentText\n$transcript"
-                        txtBody.setText(newBody)
-                    } else {
-                        newBody = txtBody.text?.toString() ?: ""
-                    }
-
-                    // Auto-save STT transcription to SQLite
-                    val title = txtTitle.text?.toString()?.trim() ?: ""
-                    val tags = txtTags.text?.toString()?.trim() ?: ""
-                    val type = "VOICE"
-
-                    if (currentNote == null || currentNote!!.id == 0L) {
-                        val createdId = noteRepo.createNote(
-                            title = title,
-                            body = newBody,
-                            type = type,
-                            audioPath = audioPath,
-                            durationSec = durationSec,
-                            tags = tags
-                        )
-                        if (createdId != -1L) {
-                            currentNote = noteRepo.getById(createdId)
-                        }
-                    } else {
-                        currentNote?.let { n ->
-                            n.title = title
-                            n.body = newBody
-                            n.type = type
-                            n.audioPath = audioPath
-                            n.durationSec = durationSec
-                            n.tags = tags
-                            noteRepo.update(n)
-                        }
-                    }
-
-                    loadNotes()
-
-                    btnRecordVoice.text = "Grabar Voz"
-                    btnRecordVoice.isEnabled = true
-                    lblVoiceStatus.text = "Transcripción completada"
-                    if (!audioPath.isNullOrEmpty()) {
-                        btnPlayAudio.visibility = View.VISIBLE
-                    }
-                }
-            } else {
-                val recordedFile = voiceRecorder.startRecording()
-                if (recordedFile != null) {
-                    btnRecordVoice.text = "Detener Grabar"
-                    lblVoiceStatus.text = "Grabando audio..."
-                } else {
-                    Toast.makeText(this, "No se pudo iniciar la grabación", Toast.LENGTH_SHORT).show()
-                }
-            }
-        }
-
-        btnPlayAudio.setOnClickListener {
-            val path = audioPath
-            if (!path.isNullOrEmpty()) {
-                lblVoiceStatus.text = "Reproduciendo..."
-                voiceRecorder.playAudio(path) {
-                    lblVoiceStatus.text = "Reproducción finalizada"
-                }
-            }
-        }
-
-        btnDelete.setOnClickListener {
-            if (currentNote != null && currentNote!!.id != 0L) {
-                noteRepo.deleteNote(currentNote!!.id)
-                loadNotes()
-                Toast.makeText(this, "Nota eliminada", Toast.LENGTH_SHORT).show()
-            }
-            dialog.dismiss()
-        }
-
-        btnCancel.setOnClickListener {
-            if (voiceRecorder.isCurrentlyRecording) {
-                voiceRecorder.cancelRecording()
-            }
-            voiceRecorder.stopPlayback()
-            dialog.dismiss()
-        }
-
-        btnSave.setOnClickListener {
-            val title = txtTitle.text?.toString()?.trim() ?: ""
-            val body = txtBody.text?.toString()?.trim() ?: ""
-            val tags = txtTags.text?.toString()?.trim() ?: ""
-            val isVoice = toggleType.checkedButtonId == R.id.btnTypeVoice
-            val type = if (isVoice) "VOICE" else "TEXT"
-
-            if (title.isEmpty() && body.isEmpty()) {
-                Toast.makeText(this, "Ingresa un título o contenido para la nota", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-
-            if (currentNote == null || currentNote!!.id == 0L) {
-                noteRepo.createNote(
-                    title = title,
-                    body = body,
-                    type = type,
-                    audioPath = audioPath,
-                    durationSec = durationSec,
-                    tags = tags
-                )
-            } else {
-                currentNote?.let { n ->
-                    n.title = title
-                    n.body = body
-                    n.type = type
-                    n.audioPath = audioPath
-                    n.durationSec = durationSec
-                    n.tags = tags
-                    noteRepo.update(n)
-                }
-            }
-
-            loadNotes()
-            Toast.makeText(this, "Nota guardada", Toast.LENGTH_SHORT).show()
-            dialog.dismiss()
-        }
-
-        dialog.setOnDismissListener {
-            if (voiceRecorder.isCurrentlyRecording) {
-                voiceRecorder.cancelRecording()
-            }
-            voiceRecorder.stopPlayback()
-        }
-
-        dialog.show()
-    }
-
-    fun showReminderDialog(existingReminder: Reminder? = null) {
-        val view = LayoutInflater.from(this).inflate(R.layout.dialog_edit_reminder, null)
-        val dialog = AlertDialog.Builder(this)
-            .setView(view)
-            .create()
-        dialog.window?.setBackgroundDrawableResource(android.R.color.transparent)
-
-        val lblTitle: TextView = view.findViewById(R.id.lblDialogReminderTitle)
-        val txtTitle: TextInputEditText = view.findViewById(R.id.txtReminderTitle)
-        val txtBody: TextInputEditText = view.findViewById(R.id.txtReminderBody)
-        val btnPickDate: MaterialButton = view.findViewById(R.id.btnPickDate)
-        val btnPickReminderTime: MaterialButton = view.findViewById(R.id.btnPickReminderTime)
-        val btnDelete: MaterialButton = view.findViewById(R.id.btnDeleteReminder)
-        val btnCancel: MaterialButton = view.findViewById(R.id.btnCancelReminder)
-        val btnSave: MaterialButton = view.findViewById(R.id.btnSaveReminder)
-
-        val calendar = Calendar.getInstance()
-        if (existingReminder != null && existingReminder.triggerAt > 0L) {
-            calendar.timeInMillis = existingReminder.triggerAt
-        } else {
-            calendar.add(Calendar.MINUTE, 30)
-        }
-
-        val dateFormat = SimpleDateFormat("dd/MM/yyyy", Locale.getDefault())
-        val timeFormat = SimpleDateFormat("HH:mm", Locale.getDefault())
-
-        fun updateDateTimeButtons() {
-            btnPickDate.text = "Fecha: " + dateFormat.format(calendar.time)
-            btnPickReminderTime.text = "Hora: " + timeFormat.format(calendar.time)
-        }
-
-        updateDateTimeButtons()
-
-        lblTitle.text = if (existingReminder == null || existingReminder.id == 0L) "Nuevo Recordatorio" else "Editar Recordatorio"
-        txtTitle.setText(existingReminder?.title ?: "")
-        txtBody.setText(existingReminder?.body ?: "")
-
-        btnDelete.visibility = if (existingReminder == null || existingReminder.id == 0L) View.GONE else View.VISIBLE
-
-        btnPickDate.setOnClickListener {
-            DatePickerDialog(
-                this,
-                { _, year, month, dayOfMonth ->
-                    calendar.set(Calendar.YEAR, year)
-                    calendar.set(Calendar.MONTH, month)
-                    calendar.set(Calendar.DAY_OF_MONTH, dayOfMonth)
-                    updateDateTimeButtons()
-                },
-                calendar.get(Calendar.YEAR),
-                calendar.get(Calendar.MONTH),
-                calendar.get(Calendar.DAY_OF_MONTH)
-            ).show()
-        }
-
-        btnPickReminderTime.setOnClickListener {
-            TimePickerDialog(
-                this,
-                { _, hourOfDay, minute ->
-                    calendar.set(Calendar.HOUR_OF_DAY, hourOfDay)
-                    calendar.set(Calendar.MINUTE, minute)
-                    calendar.set(Calendar.SECOND, 0)
-                    updateDateTimeButtons()
-                },
-                calendar.get(Calendar.HOUR_OF_DAY),
-                calendar.get(Calendar.MINUTE),
-                true
-            ).show()
-        }
-
-        btnDelete.setOnClickListener {
-            if (existingReminder != null && existingReminder.id != 0L) {
-                ReminderScheduler.cancelReminder(this, existingReminder.alarmRequestCode)
-                reminderRepo.deleteReminder(existingReminder.id)
-                loadReminders()
-                Toast.makeText(this, "Recordatorio eliminado", Toast.LENGTH_SHORT).show()
-            }
-            dialog.dismiss()
-        }
-
-        btnCancel.setOnClickListener {
-            dialog.dismiss()
-        }
-
-        btnSave.setOnClickListener {
-            val title = txtTitle.text?.toString()?.trim() ?: ""
-            val body = txtBody.text?.toString()?.trim() ?: ""
-            val triggerAt = calendar.timeInMillis
-
-            if (title.isEmpty() && body.isEmpty()) {
-                Toast.makeText(this, "Ingresa un título o descripción para el recordatorio", Toast.LENGTH_SHORT).show()
-                return@setOnClickListener
-            }
-
-            if (existingReminder == null || existingReminder.id == 0L) {
-                val reminder = reminderRepo.createReminder(title, body, triggerAt)
-                if (reminder != null) {
-                    ReminderScheduler.scheduleReminder(this, reminder.id, triggerAt, reminder.alarmRequestCode)
-                }
-            } else {
-                existingReminder.title = title
-                existingReminder.body = body
-                existingReminder.triggerAt = triggerAt
-                reminderRepo.update(existingReminder)
-                ReminderScheduler.scheduleReminder(this, existingReminder.id, triggerAt, existingReminder.alarmRequestCode)
-            }
-
-            loadReminders()
-            Toast.makeText(this, "Recordatorio guardado", Toast.LENGTH_SHORT).show()
-            dialog.dismiss()
-        }
-
-        dialog.show()
-    }
-
-    private inner class NoteAdapter : RecyclerView.Adapter<NoteAdapter.NoteVH>() {
-        private var list: List<Note> = emptyList()
-
-        fun setNotes(notes: List<Note>) {
-            this.list = notes
-            notifyDataSetChanged()
-        }
-
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): NoteVH {
-            val v = LayoutInflater.from(parent.context).inflate(R.layout.item_note, parent, false)
-            return NoteVH(v)
-        }
-
-        override fun onBindViewHolder(holder: NoteVH, position: Int) {
-            val n = list[position]
-
-            if (n.type == "VOICE") {
-                holder.lblCategory.text = "VOZ"
-            } else {
-                holder.lblCategory.text = "TEXTO"
-            }
-
-            if (n.title.isNotBlank()) {
-                holder.lblTitle.text = n.title
-                holder.lblTitle.visibility = View.VISIBLE
-            } else {
-                holder.lblTitle.visibility = View.GONE
-            }
-
-            holder.lblBody.setMarkdown(n.body)
-            val sdf = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
-            holder.lblDate.text = sdf.format(Date(n.updatedAt))
-
-            if (!n.audioPath.isNullOrEmpty()) {
-                holder.btnPlayAudio.visibility = View.VISIBLE
-                holder.btnPlayAudio.setOnClickListener {
-                    voiceRecorder.playAudio(n.audioPath!!) {
-                        // Playback finished
-                    }
-                }
-            } else {
-                holder.btnPlayAudio.visibility = View.GONE
-            }
-
-            holder.chipGroupTags.removeAllViews()
-            if (n.tags.isNotBlank()) {
-                val tagList = n.tags.split(",").map { it.trim() }.filter { it.isNotEmpty() }
-                if (tagList.isNotEmpty()) {
-                    holder.chipGroupTags.visibility = View.VISIBLE
-                    for (rawTag in tagList) {
-                        val displayTag = if (rawTag.startsWith("#")) rawTag else "#$rawTag"
-                        val chip = Chip(this@NotesActivity).apply {
-                            text = displayTag
-                            isClickable = true
-                            isCheckable = false
-                            setChipBackgroundColorResource(R.color.obsidian_container_high)
-                            setTextColor(ContextCompat.getColor(context, R.color.cyber_teal))
-                            setOnClickListener {
-                                txtSearchNotes.setText(displayTag)
-                                txtSearchNotes.setSelection(txtSearchNotes.text?.length ?: 0)
-                                performSearch()
-                            }
-                        }
-                        holder.chipGroupTags.addView(chip)
-                    }
-                } else {
-                    holder.chipGroupTags.visibility = View.GONE
-                }
-            } else {
-                holder.chipGroupTags.visibility = View.GONE
-            }
-
-            holder.btnEdit.setOnClickListener {
-                openNoteDetail(NoteDetailActivity.TYPE_NOTE, n.id)
-            }
-
-            holder.itemView.setOnClickListener {
-                openNoteDetail(NoteDetailActivity.TYPE_NOTE, n.id)
-            }
-
-            holder.btnDelete.setOnClickListener {
-                noteRepo.deleteNote(n.id)
-                loadNotes()
-                Toast.makeText(this@NotesActivity, "Nota eliminada", Toast.LENGTH_SHORT).show()
-            }
-        }
-
-        override fun getItemCount(): Int = list.size
-
-        inner class NoteVH(itemView: View) : RecyclerView.ViewHolder(itemView) {
-            val lblCategory: TextView = itemView.findViewById(R.id.lblNoteCategory)
-            val lblTitle: TextView = itemView.findViewById(R.id.lblNoteTitle)
-            val lblBody: TextView = itemView.findViewById(R.id.lblNoteBody)
-            val lblDate: TextView = itemView.findViewById(R.id.lblNoteDate)
-            val chipGroupTags: ChipGroup = itemView.findViewById(R.id.chipGroupTags)
-            val btnPlayAudio: ImageButton = itemView.findViewById(R.id.btnPlayAudio)
-            val btnEdit: ImageButton = itemView.findViewById(R.id.btnEditNote)
-            val btnDelete: ImageButton = itemView.findViewById(R.id.btnDeleteNote)
-        }
+    private fun updateBattery() {
+        val conn = MyvuService.activeConnection()
+        glassesBattery = if (conn != null && conn.state() == ConnectionState.READY) {
+            val bat = conn.glassesInfo()?.battery ?: -1
+            if (bat in 0..100) bat else { conn.queryBatteryInfo(); null }
+        } else null
     }
 
     private fun openNoteDetail(type: String, id: Long) {
-        val intent = Intent(this, NoteDetailActivity::class.java).apply {
+        startActivity(Intent(this, NoteDetailActivity::class.java).apply {
             putExtra(NoteDetailActivity.EXTRA_ITEM_TYPE, type)
             putExtra(NoteDetailActivity.EXTRA_ITEM_ID, id)
-        }
-        startActivity(intent)
+        })
     }
+}
 
-    private fun updateGlassesBatteryBadge() {
-        val txtBattery = findViewById<TextView>(R.id.txtNotesGlassesBattery) ?: return
-        val layBattery = findViewById<View>(R.id.layNotesGlassesBattery) ?: return
+@Composable
+private fun NotesScreen(
+    selectedTab: Int,
+    filterMode: String,
+    searchQuery: String,
+    notes: List<Note>,
+    reminders: List<Reminder>,
+    glassesBattery: Int?,
+    editingNoteDialog: Pair<Note?, Boolean>?,
+    showReminderDialog: Boolean,
+    editingReminderDialog: Reminder?,
+    onBack: () -> Unit,
+    onOpenDevices: () -> Unit,
+    onRefreshBattery: () -> Unit,
+    onTabSelect: (Int) -> Unit,
+    onFilterChange: (String) -> Unit,
+    onSearchChange: (String) -> Unit,
+    onOpenDetail: (String, Long) -> Unit,
+    onPlayAudio: (String) -> Unit,
+    onDeleteNote: (Note) -> Unit,
+    onDeleteReminder: (Reminder) -> Unit,
+    onNewTextNote: () -> Unit,
+    onNewVoiceNote: () -> Unit,
+    onNewReminder: () -> Unit,
+    onDismissNoteDialog: () -> Unit,
+    onSaveNote: (Note?, String, String, String, String?, Int, String) -> Unit,
+    onDismissReminderDialog: () -> Unit,
+    onSaveReminder: (Reminder?, String, String, Long) -> Unit,
+    voiceRecorder: VoiceNoteRecorder,
+    hasMicPermission: () -> Boolean,
+    requestMicPermission: () -> Unit,
+    pickDate: (Calendar, (Long) -> Unit) -> Unit,
+    pickTime: (Calendar, (Long) -> Unit) -> Unit
+) {
+    val sem = MyvuTheme.colors
+    var showCreateMenu by remember { mutableStateOf(false) }
 
-        layBattery.setOnClickListener {
-            val conn = com.myvu.client.service.MyvuService.activeConnection()
-            if (conn != null && conn.state() == com.myvu.client.service.ConnectionState.READY) {
-                conn.queryBatteryInfo(force = true)
-                Toast.makeText(this, "Actualizando batería de gafas...", Toast.LENGTH_SHORT).show()
+    Scaffold(
+        topBar = {
+            MyvuTopBar(
+                title = "Notas y Recordatorios",
+                subtitle = "${notes.size} notas • ${reminders.size} recordatorios",
+                onBack = onBack,
+                actions = {
+                    glassesBattery?.let { bat ->
+                        StatusPill(
+                            label = "$bat%",
+                            dotColor = if (bat <= 15) MaterialTheme.colorScheme.error else sem.success,
+                            modifier = Modifier.clickable(onClick = onRefreshBattery).padding(end = 4.dp)
+                        )
+                    }
+                    IconButton(onClick = onOpenDevices) {
+                        Icon(painterResource(R.drawable.ic_bluetooth_device), contentDescription = "Dispositivos")
+                    }
+                }
+            )
+        },
+        floatingActionButton = {
+            Column(horizontalAlignment = Alignment.End) {
+                DropdownMenu(expanded = showCreateMenu, onDismissRequest = { showCreateMenu = false }) {
+                    DropdownMenuItem(
+                        text = { Text("Nota de texto") },
+                        onClick = { showCreateMenu = false; onNewTextNote() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Nota de voz") },
+                        onClick = { showCreateMenu = false; onNewVoiceNote() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text("Recordatorio HUD") },
+                        onClick = { showCreateMenu = false; onNewReminder() }
+                    )
+                }
+                ExtendedFloatingActionButton(
+                    onClick = { showCreateMenu = true },
+                    icon = { Icon(Icons.Filled.Add, contentDescription = null) },
+                    text = { Text("Nuevo") }
+                )
+            }
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier.fillMaxSize().padding(padding),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            TabRow(selectedTabIndex = selectedTab) {
+                Tab(selected = selectedTab == 0, onClick = { onTabSelect(0) }, text = { Text("Notas (${notes.size})") })
+                Tab(selected = selectedTab == 1, onClick = { onTabSelect(1) }, text = { Text("Recordatorios (${reminders.size})") })
+            }
+
+            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                MyvuSearchField(
+                    value = searchQuery,
+                    onValueChange = onSearchChange,
+                    placeholder = "Buscar por título, contenido o #tag..."
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    listOf(
+                        "ALL" to "Todo",
+                        "TEXT" to "Texto",
+                        "VOICE" to "Voz",
+                        "REMINDERS" to "Recordatorios",
+                        "PENDING" to "Pendientes"
+                    ).forEach { (id, label) ->
+                        FilterChip(selected = filterMode == id, onClick = { onFilterChange(id) }, label = { Text(label) })
+                    }
+                }
+            }
+
+            if (selectedTab == 0) {
+                if (notes.isEmpty()) {
+                    Column(Modifier.padding(horizontal = 16.dp)) {
+                        EmptyStateCard(
+                            title = "Sin notas aún",
+                            subtitle = "Crea una nota rápida de texto o dicta una nota de voz con transcripción.",
+                            iconRes = R.drawable.ic_note,
+                            actionLabel = "Crear nota",
+                            onAction = onNewTextNote
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(notes, key = { it.id }) { n ->
+                            NoteCard(
+                                note = n,
+                                onOpen = { onOpenDetail(NoteDetailActivity.TYPE_NOTE, n.id) },
+                                onTagClick = { tag -> onSearchChange(tag) },
+                                onPlayAudio = { n.audioPath?.let(onPlayAudio) },
+                                onDelete = { onDeleteNote(n) }
+                            )
+                        }
+                    }
+                }
             } else {
-                Toast.makeText(this, "Gafas desconectadas", Toast.LENGTH_SHORT).show()
+                if (reminders.isEmpty()) {
+                    Column(Modifier.padding(horizontal = 16.dp)) {
+                        EmptyStateCard(
+                            title = "Sin recordatorios aún",
+                            subtitle = "Programa un recordatorio para recibir alerta en el teléfono y en las gafas.",
+                            iconRes = R.drawable.ic_add_alarm,
+                            actionLabel = "Crear recordatorio",
+                            onAction = onNewReminder
+                        )
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(reminders, key = { it.id }) { r ->
+                            ReminderCard(
+                                reminder = r,
+                                onOpen = { onOpenDetail(NoteDetailActivity.TYPE_REMINDER, r.id) },
+                                onDelete = { onDeleteReminder(r) }
+                            )
+                        }
+                    }
+                }
             }
-        }
-
-        val conn = com.myvu.client.service.MyvuService.activeConnection()
-        if (conn != null && conn.state() == com.myvu.client.service.ConnectionState.READY) {
-            val battery = conn.glassesInfo()?.battery ?: -1
-            if (battery in 0..100) {
-                txtBattery.text = "$battery%"
-            } else {
-                txtBattery.text = "--"
-                conn.queryBatteryInfo()
-            }
-        } else {
-            txtBattery.text = "--"
         }
     }
 
-    override fun onResume() {
-        super.onResume()
-        loadData()
-        updateGlassesBatteryBadge()
+    editingNoteDialog?.let { (existing, startInVoice) ->
+        EditNoteDialog(
+            existing = existing,
+            startInVoiceMode = startInVoice,
+            voiceRecorder = voiceRecorder,
+            hasMicPermission = hasMicPermission,
+            requestMicPermission = requestMicPermission,
+            onDismiss = onDismissNoteDialog,
+            onSave = { title, body, type, audioPath, durationSec, tags ->
+                onSaveNote(existing, title, body, type, audioPath, durationSec, tags)
+            },
+            onDelete = { existing?.let(onDeleteNote); onDismissNoteDialog() }
+        )
     }
 
-    private inner class ReminderAdapter : RecyclerView.Adapter<ReminderAdapter.ReminderVH>() {
-        private var list: List<Reminder> = emptyList()
+    if (showReminderDialog) {
+        EditReminderDialog(
+            existing = editingReminderDialog,
+            pickDate = pickDate,
+            pickTime = pickTime,
+            onDismiss = onDismissReminderDialog,
+            onSave = { title, body, triggerAt ->
+                onSaveReminder(editingReminderDialog, title, body, triggerAt)
+            },
+            onDelete = { editingReminderDialog?.let(onDeleteReminder); onDismissReminderDialog() }
+        )
+    }
+}
 
-        fun setReminders(reminders: List<Reminder>) {
-            this.list = reminders
-            notifyDataSetChanged()
-        }
-
-        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ReminderVH {
-            val v = LayoutInflater.from(parent.context).inflate(R.layout.item_reminder, parent, false)
-            return ReminderVH(v)
-        }
-
-        override fun onBindViewHolder(holder: ReminderVH, position: Int) {
-            val r = list[position]
-
-            holder.lblCategory.text = "HUD SYNC"
-
-            if (r.title.isNotBlank()) {
-                holder.lblTitle.text = r.title
-                holder.lblTitle.visibility = View.VISIBLE
-            } else {
-                holder.lblTitle.visibility = View.GONE
+@Composable
+private fun NoteCard(
+    note: Note,
+    onOpen: () -> Unit,
+    onTagClick: (String) -> Unit,
+    onPlayAudio: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val sdf = remember { SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()) }
+    Card(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                StatusPill(
+                    label = if (note.type == "VOICE") "VOZ" else "TEXTO",
+                    dotColor = MaterialTheme.colorScheme.primary
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    sdf.format(Date(note.updatedAt)),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
-
-            holder.lblBody.setMarkdown(r.body)
-            val sdf = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault())
-            holder.lblTime.text = "Programado: " + sdf.format(Date(r.triggerAt))
-            holder.lblState.text = "Estado: " + r.state
-
-            holder.btnPlayAudio.visibility = View.GONE
-
-            holder.btnEdit.setOnClickListener {
-                openNoteDetail(NoteDetailActivity.TYPE_REMINDER, r.id)
+            if (note.title.isNotBlank()) {
+                Text(note.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
-
-            holder.itemView.setOnClickListener {
-                openNoteDetail(NoteDetailActivity.TYPE_REMINDER, r.id)
+            Text(
+                note.body.ifBlank { "Sin contenido" },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (note.tags.isNotBlank()) {
+                Row(
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    note.tags.split(",").map { it.trim() }.filter { it.isNotEmpty() }.forEach { raw ->
+                        val tag = if (raw.startsWith("#")) raw else "#$raw"
+                        FilterChip(selected = false, onClick = { onTagClick(tag) }, label = { Text(tag) })
+                    }
+                }
             }
-
-            holder.btnDelete.setOnClickListener {
-                ReminderScheduler.cancelReminder(this@NotesActivity, r.alarmRequestCode)
-                reminderRepo.deleteReminder(r.id)
-                loadReminders()
-                Toast.makeText(this@NotesActivity, "Recordatorio eliminado", Toast.LENGTH_SHORT).show()
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                if (!note.audioPath.isNullOrBlank()) {
+                    IconButton(onClick = onPlayAudio) {
+                        Icon(Icons.Filled.PlayArrow, contentDescription = "Reproducir audio")
+                    }
+                }
+                IconButton(onClick = onOpen) {
+                    Icon(Icons.Filled.Edit, contentDescription = "Abrir")
+                }
+                IconButton(onClick = onDelete) {
+                    Icon(Icons.Filled.Delete, contentDescription = "Eliminar", tint = MaterialTheme.colorScheme.error)
+                }
             }
-        }
-
-        override fun getItemCount(): Int = list.size
-
-        inner class ReminderVH(itemView: View) : RecyclerView.ViewHolder(itemView) {
-            val lblCategory: TextView = itemView.findViewById(R.id.lblReminderCategory)
-            val lblTitle: TextView = itemView.findViewById(R.id.lblReminderTitle)
-            val lblBody: TextView = itemView.findViewById(R.id.lblReminderBody)
-            val lblTime: TextView = itemView.findViewById(R.id.lblReminderTime)
-            val lblState: TextView = itemView.findViewById(R.id.lblReminderState)
-            val btnPlayAudio: ImageButton = itemView.findViewById(R.id.btnPlayAudio)
-            val btnEdit: ImageButton = itemView.findViewById(R.id.btnEditReminder)
-            val btnDelete: ImageButton = itemView.findViewById(R.id.btnDeleteReminder)
         }
     }
+}
+
+@Composable
+private fun ReminderCard(
+    reminder: Reminder,
+    onOpen: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val sem = MyvuTheme.colors
+    val sdf = remember { SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()) }
+    val isPending = reminder.state.equals("PENDING", ignoreCase = true)
+    Card(
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onOpen),
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+    ) {
+        Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                StatusPill(
+                    label = reminder.state,
+                    dotColor = if (isPending) sem.warning else sem.success
+                )
+                Spacer(Modifier.weight(1f))
+                Text(
+                    "Programado: ${sdf.format(Date(reminder.triggerAt))}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (reminder.title.isNotBlank()) {
+                Text(reminder.title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            Text(
+                reminder.body.ifBlank { "Sin detalle" },
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis
+            )
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                IconButton(onClick = onOpen) {
+                    Icon(Icons.Filled.Edit, contentDescription = "Abrir")
+                }
+                IconButton(onClick = onDelete) {
+                    Icon(Icons.Filled.Delete, contentDescription = "Eliminar", tint = MaterialTheme.colorScheme.error)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EditNoteDialog(
+    existing: Note?,
+    startInVoiceMode: Boolean,
+    voiceRecorder: VoiceNoteRecorder,
+    hasMicPermission: () -> Boolean,
+    requestMicPermission: () -> Unit,
+    onDismiss: () -> Unit,
+    onSave: (title: String, body: String, type: String, audioPath: String?, durationSec: Int, tags: String) -> Unit,
+    onDelete: () -> Unit
+) {
+    var title by remember { mutableStateOf(existing?.title ?: "") }
+    var body by remember { mutableStateOf(existing?.body ?: "") }
+    var tags by remember { mutableStateOf(existing?.tags ?: "") }
+    var isVoice by remember { mutableStateOf(existing?.type == "VOICE" || (existing == null && startInVoiceMode)) }
+    var audioPath by remember { mutableStateOf(existing?.audioPath) }
+    var durationSec by remember { mutableIntStateOf(existing?.durationSec ?: 0) }
+    var isRecording by remember { mutableStateOf(false) }
+    var isTranscribing by remember { mutableStateOf(false) }
+    var voiceStatus by remember { mutableStateOf(if (!audioPath.isNullOrBlank()) "Nota de voz grabada" else "") }
+
+    AlertDialog(
+        onDismissRequest = {
+            if (voiceRecorder.isCurrentlyRecording) voiceRecorder.cancelRecording()
+            voiceRecorder.stopPlayback()
+            onDismiss()
+        },
+        title = { Text(if (existing == null || existing.id == 0L) "Nueva nota" else "Editar nota") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterChip(selected = !isVoice, onClick = { isVoice = false }, label = { Text("Texto") })
+                    FilterChip(selected = isVoice, onClick = { isVoice = true }, label = { Text("Voz") })
+                }
+
+                if (isVoice) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            enabled = !isTranscribing,
+                            onClick = {
+                                if (!hasMicPermission()) {
+                                    requestMicPermission()
+                                    return@Button
+                                }
+                                if (isRecording) {
+                                    isRecording = false
+                                    isTranscribing = true
+                                    voiceStatus = "Transcribiendo..."
+                                    voiceRecorder.stopRecording { path, transcript ->
+                                        audioPath = path
+                                        durationSec = voiceRecorder.getRecordingDurationSeconds()
+                                        if (transcript.isNotBlank()) {
+                                            body = if (body.isBlank()) transcript else "$body\n$transcript"
+                                        }
+                                        isTranscribing = false
+                                        voiceStatus = "Transcripción completada"
+                                    }
+                                } else {
+                                    if (voiceRecorder.startRecording() != null) {
+                                        isRecording = true
+                                        voiceStatus = "Grabando audio..."
+                                    }
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text(if (isTranscribing) "Transcribiendo..." else if (isRecording) "Detener" else "Grabar voz")
+                        }
+                        if (!audioPath.isNullOrBlank()) {
+                            OutlinedButton(onClick = {
+                                voiceStatus = "Reproduciendo..."
+                                voiceRecorder.playAudio(audioPath!!) { voiceStatus = "Reproducción finalizada" }
+                            }) { Text("Escuchar") }
+                        }
+                    }
+                    if (voiceStatus.isNotBlank()) {
+                        Text(voiceStatus, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+
+                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Título") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = body, onValueChange = { body = it }, label = { Text("Contenido") }, minLines = 3, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = tags, onValueChange = { tags = it }, label = { Text("Etiquetas (separadas por coma)") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                if (title.trim().isNotEmpty() || body.trim().isNotEmpty()) {
+                    onSave(title.trim(), body.trim(), if (isVoice) "VOICE" else "TEXT", audioPath, durationSec, tags.trim())
+                }
+            }) { Text("Guardar") }
+        },
+        dismissButton = {
+            Row {
+                if (existing != null && existing.id != 0L) {
+                    TextButton(onClick = onDelete) { Text("Eliminar", color = MaterialTheme.colorScheme.error) }
+                }
+                TextButton(onClick = {
+                    if (voiceRecorder.isCurrentlyRecording) voiceRecorder.cancelRecording()
+                    voiceRecorder.stopPlayback()
+                    onDismiss()
+                }) { Text("Cancelar") }
+            }
+        }
+    )
+}
+
+@Composable
+private fun EditReminderDialog(
+    existing: Reminder?,
+    pickDate: (Calendar, (Long) -> Unit) -> Unit,
+    pickTime: (Calendar, (Long) -> Unit) -> Unit,
+    onDismiss: () -> Unit,
+    onSave: (title: String, body: String, triggerAt: Long) -> Unit,
+    onDelete: () -> Unit
+) {
+    var title by remember { mutableStateOf(existing?.title ?: "") }
+    var body by remember { mutableStateOf(existing?.body ?: "") }
+    var triggerAtMs by remember {
+        mutableLongStateOf(
+            if (existing != null && existing.triggerAt > 0L) existing.triggerAt
+            else System.currentTimeMillis() + 30L * 60_000L
+        )
+    }
+    val dateFmt = remember { SimpleDateFormat("dd/MM/yyyy", Locale.getDefault()) }
+    val timeFmt = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (existing == null || existing.id == 0L) "Nuevo recordatorio" else "Editar recordatorio") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                OutlinedTextField(value = title, onValueChange = { title = it }, label = { Text("Título") }, singleLine = true, modifier = Modifier.fillMaxWidth())
+                OutlinedTextField(value = body, onValueChange = { body = it }, label = { Text("Descripción") }, minLines = 2, modifier = Modifier.fillMaxWidth())
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(
+                        onClick = {
+                            val cal = Calendar.getInstance().apply { timeInMillis = triggerAtMs }
+                            pickDate(cal) { triggerAtMs = it }
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) { Text(dateFmt.format(Date(triggerAtMs)), maxLines = 1) }
+
+                    OutlinedButton(
+                        onClick = {
+                            val cal = Calendar.getInstance().apply { timeInMillis = triggerAtMs }
+                            pickTime(cal) { triggerAtMs = it }
+                        },
+                        modifier = Modifier.weight(1f)
+                    ) { Text(timeFmt.format(Date(triggerAtMs)), maxLines = 1) }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                if (title.trim().isNotEmpty() || body.trim().isNotEmpty()) {
+                    onSave(title.trim(), body.trim(), triggerAtMs)
+                }
+            }) { Text("Guardar") }
+        },
+        dismissButton = {
+            Row {
+                if (existing != null && existing.id != 0L) {
+                    TextButton(onClick = onDelete) { Text("Eliminar", color = MaterialTheme.colorScheme.error) }
+                }
+                TextButton(onClick = onDismiss) { Text("Cancelar") }
+            }
+        }
+    )
 }

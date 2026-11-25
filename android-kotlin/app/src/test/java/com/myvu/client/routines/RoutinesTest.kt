@@ -61,7 +61,12 @@ class RoutinesTest {
     }
 
     @Test
-    fun scheduleRoutineSkillParsesSpanishRequest() = runBlocking {
+    fun scheduleRoutineSkillParsesSpanishRequestAnd12HourAmPm() = runBlocking {
+        assertEquals(19 to 30, ScheduleRoutineHandler.parseTime("7:30 pm"))
+        assertEquals(0 to 0, ScheduleRoutineHandler.parseTime("12:00 am"))
+        assertEquals(12 to 15, ScheduleRoutineHandler.parseTime("12:15 pm"))
+        assertEquals(21 to 5, ScheduleRoutineHandler.parseTime("21:05"))
+
         val ctx = RuntimeEnvironment.getApplication()
         val result = ScheduleRoutineHandler().execute(
             ctx,

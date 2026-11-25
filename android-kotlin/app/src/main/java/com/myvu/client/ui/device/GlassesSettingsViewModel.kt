@@ -183,7 +183,7 @@ class GlassesSettingsViewModel(app: Application) : AndroidViewModel(app) {
                 AiProtocol.PKG
             )
         } catch (e: Exception) {
-            LogBus.glasses("GlassesSettings: no se pudo enviar la configuración del asistente: ${e.message}", android.util.Log.WARN)
+            LogBus.warn("GlassesSettings: no se pudo enviar la configuración del asistente: ${e.message}")
         }
 
         val resolvedMac = targetMac.ifBlank { Prefs.targetMac(ctx).ifBlank { currentDevice?.macAddress ?: "MYVU-GLASSES-01" } }

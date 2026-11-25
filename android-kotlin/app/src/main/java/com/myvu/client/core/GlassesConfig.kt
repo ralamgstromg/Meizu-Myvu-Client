@@ -1,6 +1,7 @@
 package com.myvu.client.core
 
 import android.content.Context
+import com.myvu.client.service.BluetoothDeviceManager
 
 /**
  * Single source of truth for glasses display & audio settings (Brightness, Volume, Standby FOV Position).
@@ -23,6 +24,8 @@ object GlassesConfig {
         val clamped = brightness.coerceIn(1, 5)
         Prefs.setBrightness(context, clamped)
         withConnection { it.setBrightness(clamped) }
+        runCatching { BluetoothDeviceManager.getInstance(context).syncGlassesBrightnessAsync(clamped) }
+            .onFailure { LogBus.trace("GlassesConfig: skip DB brightness sync: ${it.message}") }
     }
 
     @JvmStatic
@@ -78,7 +81,7 @@ object GlassesConfig {
         try {
             block(conn)
         } catch (e: Exception) {
-            LogBus.glasses("GlassesConfig: no se pudo aplicar ajuste: ${e.message}", android.util.Log.WARN)
+            LogBus.warn("GlassesConfig: no se pudo aplicar ajuste: ${e.message}")
         }
     }
 }

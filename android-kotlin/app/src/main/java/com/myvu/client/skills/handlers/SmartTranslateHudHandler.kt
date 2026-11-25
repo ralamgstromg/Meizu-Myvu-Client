@@ -1,8 +1,13 @@
 package com.myvu.client.skills.handlers
 
-import com.myvu.client.core.errors.userMessage
 import android.content.Context
+import com.myvu.client.ai.AiClient
+import com.myvu.client.ai.AiProvider
+import com.myvu.client.ai.TranslationSession
+import com.myvu.client.ai.pipeline.TextChunker
 import com.myvu.client.core.LogBus
+import com.myvu.client.core.Prefs
+import com.myvu.client.core.errors.userMessage
 import com.myvu.client.service.MyvuService
 import com.myvu.client.skills.SkillHandler
 import com.myvu.client.skills.SkillResult
@@ -16,8 +21,9 @@ import java.net.URLEncoder
 
 /**
  * Enhanced Real-time Translation & HUD Display Handler:
- * Translates phrases across languages (en, es, fr, de, it, pt, zh, ja) using fast online translation
- * and directly projects the output onto Meizu Myvu AR Smart Glasses via openTeleprompter().
+ * Uses batch-chunked translation across the user's configured primary and fallback AI clients
+ * via [TranslationSession], falling back to chunked Google Translate HTTP if no AI provider succeeds,
+ * and projects output onto Meizu Myvu AR Smart Glasses via openTeleprompter().
  */
 class SmartTranslateHudHandler : SkillHandler {
 
@@ -43,7 +49,7 @@ class SmartTranslateHudHandler : SkillHandler {
                 else -> targetLang.uppercase()
             }
 
-            val translatedText = fetchTranslation(text, targetLang) ?: text
+            val translatedText = translateWithAiOrHttp(context, text, targetLang)
 
             // Project to Smart Glasses HUD
             var projectedOnGlasses = false
@@ -80,6 +86,42 @@ class SmartTranslateHudHandler : SkillHandler {
         } catch (e: Exception) {
             LogBus.error("SmartTranslateHudHandler -> Error during translation", e)
             SkillResult(false, "Error al ejecutar la traducción. ${e.userMessage("SmartTranslateHudHandler")}")
+        }
+    }
+
+    private fun translateWithAiOrHttp(context: Context, text: String, targetLang: String): String {
+        val clients = buildAiClients(context)
+        for (client in clients) {
+            val session = TranslationSession(context)
+            session.start(targetLang)
+            val frames = mutableListOf<String>()
+            val aiTranslation = session.translateAndPush(text, client) { frame -> frames.add(frame) }
+            session.stop()
+            if (aiTranslation.isNotBlank() && aiTranslation != text) {
+                return aiTranslation
+            }
+        }
+
+        val batches = TextChunker.splitSentences(text, maxChunkChars = 450).ifEmpty { listOf(text) }
+        val httpParts = batches.map { batch -> fetchTranslation(batch, targetLang) ?: batch }
+        return httpParts.joinToString(" ").trim().ifBlank { text }
+    }
+
+    private fun buildAiClients(context: Context): List<AiClient> {
+        val primaryId = Prefs.aiProvider(context)
+        val orderedIds = listOf(primaryId, "groq", "openai", "claude", "nvidia", "local", "pocket_llm")
+            .distinct()
+        val sys = "Traduce de forma concisa y natural en texto plano para pantalla HUD."
+        return orderedIds.mapNotNull { id ->
+            val provider = AiProvider.fromId(id)
+            val client = provider.newClient(
+                context = context,
+                apiKey = Prefs.aiApiKey(context, id),
+                model = Prefs.aiModel(context, id).ifBlank { provider.defaultModel },
+                endpoint = Prefs.aiEndpoint(context, id),
+                systemPrompt = sys
+            )
+            client.takeIf { it.isConfigured() }
         }
     }
 

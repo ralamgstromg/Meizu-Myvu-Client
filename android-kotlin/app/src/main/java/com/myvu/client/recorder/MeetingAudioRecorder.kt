@@ -169,7 +169,7 @@ class MeetingAudioRecorder(private val context: Context) {
         try {
             mediaRecorder?.stop()
         } catch (e: Exception) {
-            // ignore
+            LogBus.trace("MeetingAudioRecorder: stop() during cancel ignored (${e.message})")
         } finally {
             releaseRecorder()
         }

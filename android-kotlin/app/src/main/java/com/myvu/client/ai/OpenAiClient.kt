@@ -1,5 +1,6 @@
 package com.myvu.client.ai
 
+import com.myvu.client.core.LogBus
 import org.json.JSONArray
 import org.json.JSONException
 import org.json.JSONObject
@@ -7,7 +8,7 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.util.Base64
 
-/** Answers via the OpenAI Chat Completions API with multimodal vision support. */
+/** Answers via the OpenAI Chat Completions API with multimodal vision and native tool calling support. */
 class OpenAiClient(
     apiKey: String?,
     model: String?,
@@ -16,8 +17,116 @@ class OpenAiClient(
 
     override fun endpoint(): String = ENDPOINT
 
+    override fun supportsToolCalling(): Boolean = true
+
     override fun authorize(conn: HttpURLConnection) {
         conn.setRequestProperty("authorization", "Bearer " + (apiKey ?: ""))
+    }
+
+    @Throws(IOException::class)
+    override fun chat(
+        messages: List<ChatMessage>,
+        tools: List<ToolDefinition>?,
+        jsonMode: Boolean,
+        customReadTimeoutMs: Int?
+    ): ChatCompletionResult {
+        if (!isConfigured()) {
+            throw IOException("${provider.displayName} is not fully configured")
+        }
+        val body = try {
+            buildChatBody(messages, tools, jsonMode)
+        } catch (e: JSONException) {
+            throw IOException("Could not build chat request: ${e.message}", e)
+        }
+        val rawResponse = try {
+            HttpRetry.execute(provider.displayName) {
+                postRaw(body, customReadTimeoutMs)
+            }
+        } catch (e: IOException) {
+            if (jsonMode) {
+                LogBus.warn("${provider.displayName} chat with jsonMode failed (${e.message}), retrying without jsonMode...")
+                val fallbackBody = try {
+                    buildChatBody(messages, tools, jsonMode = false)
+                } catch (_: JSONException) {
+                    throw e
+                }
+                HttpRetry.execute(provider.displayName) {
+                    postRaw(fallbackBody, customReadTimeoutMs)
+                }
+            } else {
+                throw e
+            }
+        }
+        return try {
+            parseChatCompletion(rawResponse)
+        } catch (e: JSONException) {
+            throw IOException("Unparseable ${provider.displayName} chat response: ${e.message}", e)
+        }
+    }
+
+    @Throws(JSONException::class)
+    fun buildChatBody(
+        messages: List<ChatMessage>,
+        tools: List<ToolDefinition>?,
+        jsonMode: Boolean = false
+    ): String {
+        val root = JSONObject()
+        root.put("model", model)
+        root.put("max_completion_tokens", MAX_TOKENS)
+
+        val messagesArray = JSONArray()
+        val hasSystemMsg = messages.any { it.role.equals("system", ignoreCase = true) }
+        if (!hasSystemMsg && systemPrompt.isNotBlank()) {
+            messagesArray.put(ChatMessage.system(systemPrompt).toJsonObject())
+        }
+        for (msg in messages) {
+            messagesArray.put(msg.toJsonObject())
+        }
+        root.put("messages", messagesArray)
+
+        if (!tools.isNullOrEmpty()) {
+            val toolsArray = JSONArray()
+            for (tool in tools) {
+                toolsArray.put(tool.toOpenAiJsonObject())
+            }
+            root.put("tools", toolsArray)
+            root.put("tool_choice", "auto")
+        }
+
+        if (jsonMode) {
+            root.put("response_format", JSONObject().put("type", "json_object"))
+        }
+
+        return root.toString()
+    }
+
+    @Throws(JSONException::class)
+    fun parseChatCompletion(response: String): ChatCompletionResult {
+        val clean = response.trim()
+        val root = JSONObject(clean)
+        val choices = root.optJSONArray("choices")
+        if (choices != null && choices.length() > 0) {
+            val msgObj = choices.getJSONObject(0).optJSONObject("message")
+            if (msgObj != null) {
+                val content = if (msgObj.isNull("content")) null else msgObj.optString("content")
+                val toolCallsList = mutableListOf<ToolCall>()
+                val toolCallsArray = msgObj.optJSONArray("tool_calls")
+                if (toolCallsArray != null) {
+                    for (i in 0 until toolCallsArray.length()) {
+                        val tcObj = toolCallsArray.optJSONObject(i) ?: continue
+                        val id = tcObj.optString("id", "call_$i")
+                        val fnObj = tcObj.optJSONObject("function")
+                        val fnName = fnObj?.optString("name", "") ?: ""
+                        val fnArgs = fnObj?.optString("arguments", "{}") ?: "{}"
+                        if (fnName.isNotBlank()) {
+                            toolCallsList.add(ToolCall(id = id, functionName = fnName, argumentsJson = fnArgs))
+                        }
+                    }
+                }
+                return ChatCompletionResult(content = content, toolCalls = toolCallsList, rawJson = clean)
+            }
+        }
+        return ChatCompletionResult(content = extractText(clean), rawJson = clean)
     }
 
     @Throws(IOException::class)

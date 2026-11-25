@@ -6,6 +6,7 @@ import android.os.Handler
 import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import com.myvu.client.ai.pipeline.TextChunker
 import com.myvu.client.core.LogBus
 import com.myvu.client.core.Prefs
 import com.myvu.client.core.locale.SpeechNormalizer
@@ -14,17 +15,23 @@ import java.io.FileOutputStream
 import java.io.IOException
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 
-/** Speaks the assistant's answer. */
+/**
+ * Speaks the assistant's answer using either chunked streaming HTTP TTS
+ * (synthesizing chunk i+1 while chunk i plays) or chunked Android system TTS.
+ */
 class TtsPlayer(private val context: Context) {
 
     private companion object {
-        /** Max chars per queued utterance: about one or two spoken sentences. */
+        /** Max chars per queued system TTS utterance: about one or two spoken sentences. */
         const val SPEECH_CHUNK_CHARS = 220
-    }
 
+        /** Max chars per HTTP TTS synthesis chunk so small/local TTS servers respond fast. */
+        const val HTTP_CHUNK_CHARS = 340
+    }
 
     fun interface Callback {
         fun onSpoken(success: Boolean)
@@ -58,15 +65,17 @@ class TtsPlayer(private val context: Context) {
             ready = status == TextToSpeech.SUCCESS
             if (!ready) {
                 LogBus.warn("text-to-speech unavailable (status $status) -- will retry on next request")
-                // Drop the failed engine so the next speak() binds a fresh one instead of
-                // waiting forever on an instance that will never become ready.
                 runCatching { tts?.shutdown() }
                 tts = null
                 pendingText = null
                 flushPending(false)
                 return@TextToSpeech
             }
-            var result = tts?.setLanguage(Locale("es", "CO")) ?: TextToSpeech.LANG_NOT_SUPPORTED
+            val userLoc = Prefs.userLocale(context)
+            var result = tts?.setLanguage(userLoc) ?: TextToSpeech.LANG_NOT_SUPPORTED
+            if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
+                result = tts?.setLanguage(Locale("es", "CO")) ?: TextToSpeech.LANG_NOT_SUPPORTED
+            }
             if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
                 result = tts?.setLanguage(Locale("es")) ?: TextToSpeech.LANG_NOT_SUPPORTED
                 if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
@@ -110,7 +119,7 @@ class TtsPlayer(private val context: Context) {
         }
     }
 
-    /** [text] is raw answer text; it is normalized for es-CO speech exactly once, right before synthesis. */
+    /** [text] is raw answer text; it is normalized once, chunked into small sentences, and played sequentially. */
     fun speak(text: String, cb: Callback?) {
         com.myvu.client.core.RecentSpeech.remember(text)
         if (tts == null) {
@@ -135,21 +144,11 @@ class TtsPlayer(private val context: Context) {
             val model = Prefs.ttsModel(context)
             val voice = Prefs.ttsVoice(context)
             if (endpoint.isNotEmpty()) {
-                LogBus.log("synthesizing speech via HTTP TTS ($provider)...")
-                val client = HttpTtsClient(endpoint, apiKey, model, voice)
-                network.execute {
-                    try {
-                        val audio = client.synthesize(SpeechNormalizer.normalize(text))
-                        main.post {
-                            if (gen == requestGeneration) playWavBytes(audio)
-                        }
-                    } catch (e: Exception) {
-                        LogBus.warn("HTTP TTS failed (${e.message}) -- falling back to system TTS")
-                        main.post {
-                            if (gen == requestGeneration) speakSystemTts(text)
-                        }
-                    }
-                }
+                val normalized = SpeechNormalizer.normalize(text)
+                val chunks = TextChunker.splitSentences(normalized, HTTP_CHUNK_CHARS).ifEmpty { listOf(normalized) }
+                LogBus.log("synthesizing speech via HTTP TTS ($provider, ${chunks.size} chunks)...")
+                val client = HttpTtsClient(endpoint, apiKey, model, voice, ignoreSsl = Prefs.ignoreSsl(context))
+                speakHttpChunked(client, chunks, gen, callbackGen)
                 return
             }
         }
@@ -157,45 +156,106 @@ class TtsPlayer(private val context: Context) {
         speakSystemTts(text)
     }
 
-    private fun speakSystemTts(rawText: String) {
-        if (!ready) {
-            if (tts != null) {
-                // Engine still binding (1-3 s on first use): keep the request; init() replays it.
-                LogBus.log("TTS engine not ready yet -- queued until initialization completes")
-                pendingText = rawText
-                return
-            }
-            LogBus.warn("TTS requested with no engine")
-            flushPending(false)
-            return
-        }
-        val text = SpeechNormalizer.normalize(rawText)
-        val generation = activeCallbackGeneration
-        // Queue sentence-sized chunks: the engine starts speaking the first one
-        // without synthesizing the whole answer. The callback fires on the last.
-        val chunks = HudSummary.paginate(text, SPEECH_CHUNK_CHARS).ifEmpty { listOf(text) }
-        val ids = chunks.map { UUID.randomUUID().toString() }
-        activeFirstUtteranceId = ids.first()
-        activeUtteranceId = ids.last()
-        activeChunkIds = ids.toSet()
-        LogBus.log("TTS_REQUEST_STARTED generation=$generation textLength=${text.length} chunks=${chunks.size} provider=system")
-        val params = android.os.Bundle().apply {
-            putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, android.media.AudioManager.STREAM_MUSIC)
-        }
-        chunks.forEachIndexed { i, chunk ->
-            val mode = if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
-            val result = tts?.speak(chunk, mode, params, ids[i])
-            if (result != TextToSpeech.SUCCESS) {
-                LogBus.warn("tts.speak returned $result for chunk ${i + 1}/${chunks.size}")
-                flushPending(false)
-                return
+    private fun speakHttpChunked(
+        client: HttpTtsClient,
+        chunks: List<String>,
+        gen: Int,
+        callbackGen: Int
+    ) {
+        val readyAudio = ConcurrentHashMap<Int, ByteArray>()
+        val failedChunk = ConcurrentHashMap<Int, Throwable>()
+        val lock = Object()
+
+        // Prefetch all chunks sequentially on the single HTTP network thread so chunk 0 starts
+        // playing as soon as it arrives while chunks 1..N synthesize ahead of playback.
+        network.execute {
+            for (idx in chunks.indices) {
+                if (gen != requestGeneration) break
+                try {
+                    val bytes = client.synthesize(chunks[idx])
+                    readyAudio[idx] = bytes
+                } catch (e: Throwable) {
+                    failedChunk[idx] = e
+                    synchronized(lock) { lock.notifyAll() }
+                    break
+                }
+                synchronized(lock) { lock.notifyAll() }
             }
         }
+
+        fun playIndex(idx: Int) {
+            if (gen != requestGeneration) return
+            if (idx >= chunks.size) {
+                LogBus.log("TTS_PLAYBACK_FINISHED generation=$callbackGen success=true")
+                flushPending(true)
+                return
+            }
+
+            // Wait on background executor or dispatch immediately if already cached
+            val cached = readyAudio.remove(idx)
+            if (cached != null) {
+                playWavChunk(cached, idx, chunks.size, gen, callbackGen) { ok ->
+                    if (ok) playIndex(idx + 1)
+                    else fallbackRemainingToSystem(chunks.subList(idx, chunks.size), gen)
+                }
+                return
+            }
+
+            val err = failedChunk[idx]
+            if (err != null) {
+                LogBus.warn("HTTP TTS chunk ${idx + 1}/${chunks.size} failed (${err.message}) -- falling back to system TTS")
+                fallbackRemainingToSystem(chunks.subList(idx, chunks.size), gen)
+                return
+            }
+
+            // Wait briefly off-main-thread for prefetch of chunk idx
+            Thread {
+                synchronized(lock) {
+                    while (gen == requestGeneration && !readyAudio.containsKey(idx) && !failedChunk.containsKey(idx)) {
+                        try {
+                            lock.wait(250)
+                        } catch (_: InterruptedException) {
+                            break
+                        }
+                    }
+                }
+                main.post {
+                    if (gen != requestGeneration) return@post
+                    val wav = readyAudio.remove(idx)
+                    if (wav != null) {
+                        playWavChunk(wav, idx, chunks.size, gen, callbackGen) { ok ->
+                            if (ok) playIndex(idx + 1)
+                            else fallbackRemainingToSystem(chunks.subList(idx, chunks.size), gen)
+                        }
+                    } else {
+                        val failure = failedChunk[idx]
+                        LogBus.warn("HTTP TTS failed on chunk ${idx + 1}/${chunks.size} (${failure?.message}) -- falling back to system TTS")
+                        fallbackRemainingToSystem(chunks.subList(idx, chunks.size), gen)
+                    }
+                }
+            }.start()
+        }
+
+        playIndex(0)
     }
 
-    private fun playWavBytes(wav: ByteArray) {
-        val generation = activeCallbackGeneration
-        LogBus.log("TTS_REQUEST_STARTED generation=$generation textLength=${wav.size} provider=http")
+    private fun fallbackRemainingToSystem(remaining: List<String>, gen: Int) {
+        if (gen != requestGeneration || remaining.isEmpty()) return
+        speakSystemTts(remaining.joinToString(" "), alreadyNormalized = true)
+    }
+
+    private fun playWavChunk(
+        wav: ByteArray,
+        chunkIdx: Int,
+        totalChunks: Int,
+        gen: Int,
+        callbackGen: Int,
+        onDone: (Boolean) -> Unit
+    ) {
+        if (gen != requestGeneration) return
+        if (chunkIdx == 0) {
+            LogBus.log("TTS_REQUEST_STARTED generation=$callbackGen chunks=$totalChunks provider=http")
+        }
         try {
             cleanupMediaPlayer()
             val temp = File.createTempFile("tts_", ".wav", context.cacheDir)
@@ -212,24 +272,57 @@ class TtsPlayer(private val context: Context) {
                 setDataSource(temp.absolutePath)
                 setOnCompletionListener {
                     cleanupMediaPlayer()
-                    LogBus.log("TTS_PLAYBACK_FINISHED generation=$generation success=true")
-                    flushPending(true)
+                    onDone(true)
                 }
                 setOnErrorListener { _, what, extra ->
-                    LogBus.warn("MediaPlayer error ($what, $extra)")
+                    LogBus.warn("MediaPlayer error ($what, $extra) on chunk ${chunkIdx + 1}/$totalChunks")
                     cleanupMediaPlayer()
-                    LogBus.log("TTS_PLAYBACK_FINISHED generation=$generation success=false")
-                    flushPending(false)
+                    onDone(false)
                     true
                 }
                 prepare()
                 start()
-                LogBus.log("TTS_PLAYBACK_STARTED generation=$generation")
+                if (chunkIdx == 0) {
+                    LogBus.log("TTS_PLAYBACK_STARTED generation=$callbackGen")
+                }
             }
         } catch (e: IOException) {
-            LogBus.warn("could not play HTTP TTS audio: ${e.message}")
+            LogBus.warn("could not play HTTP TTS audio chunk ${chunkIdx + 1}: ${e.message}")
             cleanupMediaPlayer()
+            onDone(false)
+        }
+    }
+
+    private fun speakSystemTts(rawText: String, alreadyNormalized: Boolean = false) {
+        if (!ready) {
+            if (tts != null) {
+                LogBus.log("TTS engine not ready yet -- queued until initialization completes")
+                pendingText = rawText
+                return
+            }
+            LogBus.warn("TTS requested with no engine")
             flushPending(false)
+            return
+        }
+        val text = if (alreadyNormalized) rawText else SpeechNormalizer.normalize(rawText)
+        val generation = activeCallbackGeneration
+        val chunks = TextChunker.splitSentences(text, SPEECH_CHUNK_CHARS).ifEmpty { listOf(text) }
+        val ids = chunks.map { UUID.randomUUID().toString() }
+        activeFirstUtteranceId = ids.first()
+        activeUtteranceId = ids.last()
+        activeChunkIds = ids.toSet()
+        LogBus.log("TTS_REQUEST_STARTED generation=$generation textLength=${text.length} chunks=${chunks.size} provider=system")
+        val params = android.os.Bundle().apply {
+            putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, android.media.AudioManager.STREAM_MUSIC)
+        }
+        chunks.forEachIndexed { i, chunk ->
+            val mode = if (i == 0) TextToSpeech.QUEUE_FLUSH else TextToSpeech.QUEUE_ADD
+            val result = tts?.speak(chunk, mode, params, ids[i])
+            if (result != TextToSpeech.SUCCESS) {
+                LogBus.warn("tts.speak returned $result for chunk ${i + 1}/${chunks.size}")
+                flushPending(false)
+                return
+            }
         }
     }
 

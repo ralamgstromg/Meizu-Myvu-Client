@@ -1,9 +1,14 @@
 package com.myvu.client.ai
 
 import android.content.Context
+import com.myvu.client.ai.pipeline.PipelineConfig
+import com.myvu.client.ai.pipeline.SmallModelTaskPipeline
+import com.myvu.client.ai.pipeline.TextChunker
+import com.myvu.client.core.DocumentExtractor
 import com.myvu.client.core.LogBus
 import com.myvu.client.core.Prefs
 import com.myvu.client.database.Attachment
+import com.myvu.client.database.AttachmentType
 import com.myvu.client.database.Note
 import com.myvu.client.database.NoteRepository
 import com.myvu.client.database.Reminder
@@ -13,7 +18,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.json.JSONArray
-import org.json.JSONObject
+import java.io.File
 
 class NoteAiProcessor(private val context: Context) {
 
@@ -21,32 +26,22 @@ class NoteAiProcessor(private val context: Context) {
     private val reminderRepo = ReminderRepository(context)
     private val todoRepo = TodoRepository(context)
 
-    private fun getAiClient(systemPrompt: String): AiClient {
-        val aiProviderId = Prefs.aiProvider(context)
-        val provider = AiProvider.fromId(aiProviderId)
-        val aiApiKey = Prefs.aiApiKey(context, aiProviderId)
-        val aiModel = Prefs.aiModel(context, aiProviderId)
-        val aiEndpoint = Prefs.aiEndpoint(context, aiProviderId)
-        return provider.newClient(context, aiApiKey, aiModel, aiEndpoint, systemPrompt)
-    }
-
-    private fun getFallbackAiClient(systemPrompt: String, excludeProviderId: String): AiClient? {
-        val candidates = listOf("groq", "openai", "claude", "nvidia")
-        for (providerId in candidates) {
-            if (providerId.equals(excludeProviderId, ignoreCase = true)) continue
+    private fun buildClientsForPrompt(systemPrompt: String): List<AiClient> {
+        val primaryId = Prefs.aiProvider(context)
+        val orderedIds = listOf(primaryId, "groq", "openai", "claude", "nvidia", "local", "pocket_llm")
+            .distinct()
+        val clients = mutableListOf<AiClient>()
+        for (providerId in orderedIds) {
+            val provider = AiProvider.fromId(providerId)
             val key = Prefs.aiApiKey(context, providerId)
-            if (key.isNotBlank()) {
-                val provider = AiProvider.fromId(providerId)
-                val model = Prefs.aiModel(context, providerId).ifBlank { provider.defaultModel }
-                val endpoint = Prefs.aiEndpoint(context, providerId)
-                val client = provider.newClient(context, key, model, endpoint, systemPrompt)
-                if (client.isConfigured()) {
-                    LogBus.log("NoteAiProcessor: Selected fallback provider '$providerId'")
-                    return client
-                }
+            val model = Prefs.aiModel(context, providerId).ifBlank { provider.defaultModel }
+            val endpoint = Prefs.aiEndpoint(context, providerId)
+            val client = provider.newClient(context, key, model, endpoint, systemPrompt)
+            if (client.isConfigured()) {
+                clients.add(client)
             }
         }
-        return null
+        return clients
     }
 
     private fun formatAttachmentsForPrompt(attachments: List<Attachment>): String {
@@ -78,103 +73,50 @@ class NoteAiProcessor(private val context: Context) {
                 val attachmentsText = formatAttachmentsForPrompt(note.getAttachments())
                 val content = (baseContent + attachmentsText).trim()
 
-                if (content.isBlank()) {
-                    callback(Result.failure(Exception("La nota no tiene contenido para analizar")))
-                    return@launch
-                }
-
-                // 1. Análisis Multimodal Unificado con IA en una sola llamada (Texto + Imágenes reales)
                 val imagesList = mutableListOf<Pair<String, String>>()
                 for (att in note.getAttachments()) {
-                    if (att.fileType == com.myvu.client.database.AttachmentType.IMAGE) {
-                        val imgFile = java.io.File(att.filePath)
-                        val encoded = com.myvu.client.core.DocumentExtractor.loadAndEncodeImageBase64(imgFile)
+                    if (att.fileType == AttachmentType.IMAGE) {
+                        val encoded = DocumentExtractor.loadAndEncodeImageBase64(File(att.filePath))
                         if (encoded != null) imagesList.add(encoded)
                     }
                 }
 
-                val hasImages = imagesList.isNotEmpty()
-                onProgress(if (hasImages) "📷 Analizando nota, imágenes adjuntas (${imagesList.size}) y mapa mental con IA..." else "🧠 Analizando nota, adjuntos, tareas y mapa mental con IA...")
-
-                val aiPrompt = """
-                    Eres un asistente ejecutivo inteligente de alta precisión para usuarios de gafas inteligentes AR.
-                    Analiza la siguiente nota y cualquier documento o imagen adjunta (fotos de pizarras, recibos, diagramas, textos manuscritos o diapositivas).
-                    Genera un JSON ESTRICTO con la siguiente estructura exacta:
-                    {
-                      "summary": "### 🎯 Resumen Ejecutivo\n...\n\n### 💡 Puntos Clave e Ideas\n...\n\n### 🤝 Decisiones / Conclusiones\n...",
-                      "action_items": [
-                        {"task": "Descripción de tarea", "owner": "Responsable o vacío", "deadline": "Plazo o vacío", "completed": false}
-                      ],
-                      "mindmap": "mindmap\n  root((Título))\n    Tema 1\n      Subtema A\n    Tema 2\n      Subtema B",
-                      "tags": ["etiqueta1", "etiqueta2"]
-                    }
-                    Reglas estrictas:
-                    - Si hay imágenes adjuntas, analiza visualmente su contenido, extrae los datos clave y combínalos en el resumen.
-                    - Responde ÚNICAMENTE el bloque JSON válido, sin delimitadores ```json adicionales ni texto antes o después.
-                    - En 'summary' usa sintaxis Markdown clara con viñetas y negritas.
-                    - Si no hay tareas pendientes responde [] en 'action_items'.
-                    - En 'tags' sugiere de 2 a 4 etiquetas útiles en español.
-                """.trimIndent()
-
-                val aiClient = getAiClient(aiPrompt)
-                val userPayload = "CONTENIDO DE LA NOTA Y ADJUNTOS:\n\n$content"
-                val userMessage = if (hasImages) {
-                    ChatMessage.userWithImages(userPayload, imagesList)
-                } else {
-                    ChatMessage.user(userPayload)
+                if (content.isBlank() && imagesList.isEmpty()) {
+                    callback(Result.failure(Exception("La nota no tiene contenido para analizar")))
+                    return@launch
                 }
 
-                val response = try {
-                    executeAiCallWithClient(aiClient, aiPrompt, userMessage, userPayload)
-                } catch (primaryErr: Exception) {
-                    val aiProviderId = Prefs.aiProvider(context)
-                    LogBus.warn("NoteAiProcessor: Primary provider ($aiProviderId) failed: ${primaryErr.message}. Trying fallback...")
-                    val fallbackClient = getFallbackAiClient(aiPrompt, excludeProviderId = aiProviderId)
-                    if (fallbackClient != null) {
-                        onProgress("🔄 Reintentando con proveedor de respaldo...")
-                        executeAiCallWithClient(fallbackClient, aiPrompt, userMessage, userPayload)
-                    } else {
-                        throw primaryErr
-                    }
+                if (buildClientsForPrompt("check").isEmpty()) {
+                    callback(Result.failure(IllegalStateException("Proveedor de IA no configurado.")))
+                    return@launch
                 }
 
-                val cleanJson = sanitizeJsonObject(response)
+                val pipeline = SmallModelTaskPipeline { sysPrompt -> buildClientsForPrompt(sysPrompt) }
+                val langHint = Prefs.userLocale(context).displayLanguage.ifBlank { "español" }
+                val result = pipeline.analyze(
+                    title = note.title.ifBlank { "Nota" },
+                    text = content,
+                    imagesBase64 = imagesList,
+                    config = PipelineConfig(
+                        chunkChars = 1800,
+                        overlapChars = 120,
+                        includeDiarization = false,
+                        includeTags = true,
+                        timeoutMs = BATCH_READ_TIMEOUT_MS,
+                        languageHint = langHint
+                    ),
+                    onProgress = onProgress
+                )
 
-                var summary = ""
-                var actionItems = "[]"
-                var mindmap = ""
-                var tags = ""
-
-                try {
-                    val json = JSONObject(cleanJson)
-                    summary = com.myvu.client.core.MarkdownUtils.sanitizeToMarkdown(json.optString("summary", ""))
-                    actionItems = json.optJSONArray("action_items")?.toString() ?: "[]"
-                    mindmap = json.optString("mindmap", "").trim()
-                    val tagsArr = json.optJSONArray("tags")
-                    if (tagsArr != null && tagsArr.length() > 0) {
-                        val tagList = mutableListOf<String>()
-                        for (i in 0 until tagsArr.length()) {
-                            tagList.add(tagsArr.getString(i).replace("#", "").trim())
-                        }
-                        tags = tagList.joinToString(", ")
-                    } else {
-                        tags = json.optString("tags", "").replace("#", "").trim()
-                    }
-                } catch (e: Exception) {
-                    LogBus.warn("NoteAiProcessor -> Failed to parse pure JSON response, using text fallback")
-                    summary = com.myvu.client.core.MarkdownUtils.sanitizeToMarkdown(response)
-                }
-
-                // Guardar en base de datos
-                note.summary = if (summary.isNotBlank()) summary else note.body
-                note.actionItems = actionItems
-                note.mindmapData = mindmap
-                if (note.tags.isBlank()) {
-                    note.tags = tags
+                note.summary = if (result.summaryMarkdown.isNotBlank()) result.summaryMarkdown else note.body
+                note.actionItems = result.actionItemsJson
+                note.mindmapData = result.mindmapMermaid
+                if (note.tags.isBlank() && result.tagsCsv.isNotBlank()) {
+                    note.tags = result.tagsCsv
                 }
                 noteRepo.update(note)
 
-                LogBus.log("NoteAiProcessor -> Successfully processed note #$noteId with AI")
+                LogBus.log("NoteAiProcessor -> Micro-task pipeline processed note #$noteId (${result.chunkCount} chunks)")
                 callback(Result.success(note))
             } catch (e: Exception) {
                 LogBus.error("NoteAiProcessor -> Error processing note #$noteId", e)
@@ -198,76 +140,44 @@ class NoteAiProcessor(private val context: Context) {
 
                 val baseContent = if (reminder.title.isNotBlank()) "${reminder.title}\n\n${reminder.body}" else reminder.body
                 val attachmentsText = formatAttachmentsForPrompt(reminder.getAttachments())
-                val content = (baseContent + attachmentsText).trim()
+                val content = "Fecha programada: ${reminder.formattedTriggerDate()}\n$baseContent$attachmentsText".trim()
 
                 val imagesList = mutableListOf<Pair<String, String>>()
                 for (att in reminder.getAttachments()) {
-                    if (att.fileType == com.myvu.client.database.AttachmentType.IMAGE) {
-                        val imgFile = java.io.File(att.filePath)
-                        val encoded = com.myvu.client.core.DocumentExtractor.loadAndEncodeImageBase64(imgFile)
+                    if (att.fileType == AttachmentType.IMAGE) {
+                        val encoded = DocumentExtractor.loadAndEncodeImageBase64(File(att.filePath))
                         if (encoded != null) imagesList.add(encoded)
                     }
                 }
-                val hasImages = imagesList.isNotEmpty()
-                onProgress(if (hasImages) "📷 Analizando recordatorio con imágenes adjuntas (${imagesList.size}) con IA..." else "🧠 Analizando contexto del recordatorio y adjuntos con IA...")
 
-                val aiPrompt = """
-                    Eres un asistente ejecutivo experto. Analiza el recordatorio, sus adjuntos y cualquier imagen adjunta (recibos, documentos, capturas) y genera un JSON ESTRICTO:
-                    {
-                      "summary": "### ⏰ Contexto y Detalles\n...",
-                      "action_items": [
-                        {"task": "Sub-tarea", "owner": "", "deadline": "", "completed": false}
-                      ],
-                      "mindmap": "mindmap\n  root((Recordatorio))\n    Paso 1\n    Paso 2"
-                    }
-                    Reglas estrictas:
-                    - Si hay imágenes adjuntas, extrae sus datos visuales clave y agrégalos al contexto.
-                    - Responde ÚNICAMENTE con el objeto JSON válido.
-                    - En 'summary' escribe el contenido ÚNICAMENTE en formato Markdown estructurado (con listas y negritas). NO utilices JSON en el campo summary.
-                """.trimIndent()
-
-                val aiClient = getAiClient(aiPrompt)
-                val userPayload = "Fecha programada: ${reminder.formattedTriggerDate()}\nDetalle:\n$content"
-                val userMessage = if (hasImages) {
-                    ChatMessage.userWithImages(userPayload, imagesList)
-                } else {
-                    ChatMessage.user(userPayload)
+                if (buildClientsForPrompt("check").isEmpty()) {
+                    callback(Result.failure(IllegalStateException("Proveedor de IA no configurado.")))
+                    return@launch
                 }
 
-                val response = try {
-                    executeAiCallWithClient(aiClient, aiPrompt, userMessage, userPayload)
-                } catch (primaryErr: Exception) {
-                    val aiProviderId = Prefs.aiProvider(context)
-                    LogBus.warn("NoteAiProcessor: Primary provider ($aiProviderId) failed for reminder: ${primaryErr.message}. Trying fallback...")
-                    val fallbackClient = getFallbackAiClient(aiPrompt, excludeProviderId = aiProviderId)
-                    if (fallbackClient != null) {
-                        onProgress("🔄 Reintentando con proveedor de respaldo...")
-                        executeAiCallWithClient(fallbackClient, aiPrompt, userMessage, userPayload)
-                    } else {
-                        throw primaryErr
-                    }
-                }
-                val cleanJson = sanitizeJsonObject(response)
+                val pipeline = SmallModelTaskPipeline { sysPrompt -> buildClientsForPrompt(sysPrompt) }
+                val langHint = Prefs.userLocale(context).displayLanguage.ifBlank { "español" }
+                val result = pipeline.analyze(
+                    title = reminder.title.ifBlank { "Recordatorio" },
+                    text = content,
+                    imagesBase64 = imagesList,
+                    config = PipelineConfig(
+                        chunkChars = 1600,
+                        overlapChars = 100,
+                        includeDiarization = false,
+                        includeTags = false,
+                        timeoutMs = BATCH_READ_TIMEOUT_MS,
+                        languageHint = langHint
+                    ),
+                    onProgress = onProgress
+                )
 
-                var summary = ""
-                var actionItems = "[]"
-                var mindmap = ""
-
-                try {
-                    val json = JSONObject(cleanJson)
-                    summary = com.myvu.client.core.MarkdownUtils.sanitizeToMarkdown(json.optString("summary", ""))
-                    actionItems = json.optJSONArray("action_items")?.toString() ?: "[]"
-                    mindmap = json.optString("mindmap", "").trim()
-                } catch (e: Exception) {
-                    summary = com.myvu.client.core.MarkdownUtils.sanitizeToMarkdown(response)
-                }
-
-                reminder.summary = if (summary.isNotBlank()) summary else reminder.body
-                reminder.actionItems = actionItems
-                reminder.mindmapData = mindmap
+                reminder.summary = if (result.summaryMarkdown.isNotBlank()) result.summaryMarkdown else reminder.body
+                reminder.actionItems = result.actionItemsJson
+                reminder.mindmapData = result.mindmapMermaid
                 reminderRepo.update(reminder)
 
-                LogBus.log("NoteAiProcessor -> Successfully processed reminder #$reminderId with AI")
+                LogBus.log("NoteAiProcessor -> Micro-task pipeline processed reminder #$reminderId")
                 callback(Result.success(reminder))
             } catch (e: Exception) {
                 LogBus.error("NoteAiProcessor -> Error processing reminder #$reminderId", e)
@@ -284,15 +194,15 @@ class NoteAiProcessor(private val context: Context) {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val attachmentsText = formatAttachmentsForPrompt(note.getAttachments())
-                val systemPrompt = "Eres un asistente inteligente para el usuario de las gafas inteligentes MEIZU MYVU. Tienes acceso al contenido de la nota y a los archivos/documentos adjuntos (PDF, Word, Excel, fotos, texto). Responde la pregunta con precisión usando formato Markdown elegante."
-                val client = getAiClient(systemPrompt)
+                val relevantBody = selectRelevantExcerpt("${note.body}\n$attachmentsText", question, 2600)
+                val systemPrompt = "Eres un asistente inteligente para el usuario de las gafas inteligentes MEIZU MYVU. Tienes acceso al contenido de la nota y a los archivos/documentos adjuntos. Responde la pregunta con precisión usando formato Markdown."
                 val prompt = """
                     === NOTA ===
                     Título: ${note.title}
-                    Cuerpo: ${note.body}
                     Resumen: ${note.summary}
                     Tareas: ${note.actionItems}
-                    $attachmentsText
+                    Contenido relevante:
+                    $relevantBody
                     ============
 
                     Pregunta del usuario: $question
@@ -300,25 +210,13 @@ class NoteAiProcessor(private val context: Context) {
 
                 val imagesList = mutableListOf<Pair<String, String>>()
                 for (att in note.getAttachments()) {
-                    if (att.fileType == com.myvu.client.database.AttachmentType.IMAGE) {
-                        val imgFile = java.io.File(att.filePath)
-                        val encoded = com.myvu.client.core.DocumentExtractor.loadAndEncodeImageBase64(imgFile)
+                    if (att.fileType == AttachmentType.IMAGE) {
+                        val encoded = DocumentExtractor.loadAndEncodeImageBase64(File(att.filePath))
                         if (encoded != null) imagesList.add(encoded)
                     }
                 }
 
-                val answer = if (client.supportsToolCalling()) {
-                    val userMsg = if (imagesList.isNotEmpty()) {
-                        ChatMessage.userWithImages(prompt, imagesList)
-                    } else {
-                        ChatMessage.user(prompt)
-                    }
-                    val chatRes = client.chat(listOf(ChatMessage.system(systemPrompt), userMsg))
-                    chatRes.content ?: ""
-                } else {
-                    client.ask(prompt)
-                }
-
+                val answer = askWithFallback(systemPrompt, prompt, imagesList)
                 callback(Result.success(answer.trim()))
             } catch (e: Exception) {
                 LogBus.error("NoteAiProcessor -> askQuestionAboutNote failed", e)
@@ -335,16 +233,16 @@ class NoteAiProcessor(private val context: Context) {
         CoroutineScope(Dispatchers.IO).launch {
             try {
                 val attachmentsText = formatAttachmentsForPrompt(reminder.getAttachments())
+                val relevantBody = selectRelevantExcerpt("${reminder.body}\n$attachmentsText", question, 2400)
                 val systemPrompt = "Eres un asistente inteligente para el usuario de las gafas inteligentes MEIZU MYVU. Tienes acceso al recordatorio y a los documentos adjuntos. Responde la pregunta en formato Markdown."
-                val client = getAiClient(systemPrompt)
                 val prompt = """
                     === RECORDATORIO ===
                     Título: ${reminder.title}
-                    Detalle: ${reminder.body}
                     Fecha: ${reminder.formattedTriggerDate()}
                     Resumen: ${reminder.summary}
                     Tareas: ${reminder.actionItems}
-                    $attachmentsText
+                    Detalle relevante:
+                    $relevantBody
                     ====================
 
                     Pregunta del usuario: $question
@@ -352,31 +250,76 @@ class NoteAiProcessor(private val context: Context) {
 
                 val imagesList = mutableListOf<Pair<String, String>>()
                 for (att in reminder.getAttachments()) {
-                    if (att.fileType == com.myvu.client.database.AttachmentType.IMAGE) {
-                        val imgFile = java.io.File(att.filePath)
-                        val encoded = com.myvu.client.core.DocumentExtractor.loadAndEncodeImageBase64(imgFile)
+                    if (att.fileType == AttachmentType.IMAGE) {
+                        val encoded = DocumentExtractor.loadAndEncodeImageBase64(File(att.filePath))
                         if (encoded != null) imagesList.add(encoded)
                     }
                 }
 
-                val answer = if (client.supportsToolCalling()) {
-                    val userMsg = if (imagesList.isNotEmpty()) {
-                        ChatMessage.userWithImages(prompt, imagesList)
-                    } else {
-                        ChatMessage.user(prompt)
-                    }
-                    val chatRes = client.chat(listOf(ChatMessage.system(systemPrompt), userMsg))
-                    chatRes.content ?: ""
-                } else {
-                    client.ask(prompt)
-                }
-
+                val answer = askWithFallback(systemPrompt, prompt, imagesList)
                 callback(Result.success(answer.trim()))
             } catch (e: Exception) {
                 LogBus.error("NoteAiProcessor -> askQuestionAboutReminder failed", e)
                 callback(Result.failure(e))
             }
         }
+    }
+
+    private fun askWithFallback(
+        systemPrompt: String,
+        prompt: String,
+        imagesList: List<Pair<String, String>>
+    ): String {
+        val clients = buildClientsForPrompt(systemPrompt)
+        if (clients.isEmpty()) throw IllegalStateException("Ningún cliente de IA configurado.")
+        var lastErr: Exception? = null
+        for (client in clients) {
+            try {
+                val answer = if (client.supportsToolCalling()) {
+                    val userMsg = if (imagesList.isNotEmpty()) {
+                        ChatMessage.userWithImages(prompt, imagesList)
+                    } else {
+                        ChatMessage.user(prompt)
+                    }
+                    client.chat(listOf(ChatMessage.system(systemPrompt), userMsg)).content ?: ""
+                } else {
+                    client.ask(prompt)
+                }
+                if (answer.isNotBlank()) return answer
+            } catch (e: Exception) {
+                lastErr = e
+                LogBus.warn("NoteAiProcessor: Q&A failed on ${client::class.simpleName}: ${e.message}")
+            }
+        }
+        throw lastErr ?: IllegalStateException("No se obtuvo respuesta de la IA.")
+    }
+
+    private fun selectRelevantExcerpt(rawText: String, question: String, maxChars: Int): String {
+        val clean = rawText.trim()
+        if (clean.length <= maxChars) return clean
+        val chunks = TextChunker.chunkText(clean, maxChunkChars = 900, overlapChars = 80)
+        if (chunks.isEmpty()) return clean.take(maxChars)
+
+        val keywords = question.lowercase()
+            .split(Regex("[^\\p{L}\\p{N}]+"))
+            .filter { it.length >= 3 }
+            .toSet()
+
+        val scored = chunks.mapIndexed { idx, chunk ->
+            val lower = chunk.lowercase()
+            val hits = keywords.count { lower.contains(it) }
+            Triple(idx, hits, chunk)
+        }
+        val picked = linkedSetOf<Int>()
+        scored.sortedWith(compareByDescending<Triple<Int, Int, String>> { it.second }.thenBy { it.first })
+            .take(3)
+            .forEach { picked.add(it.first) }
+        picked.add(0)
+
+        return picked.sorted()
+            .map { chunks[it] }
+            .joinToString("\n\n---\n\n")
+            .take(maxChars)
     }
 
     fun exportActionItemsToTodos(actionItemsJson: String, defaultListName: String = "Notas"): Int {
@@ -405,38 +348,7 @@ class NoteAiProcessor(private val context: Context) {
         return exported
     }
 
-    private fun sanitizeJsonObject(raw: String): String {
-        val start = raw.indexOf('{')
-        val end = raw.lastIndexOf('}')
-        return if (start != -1 && end != -1 && end > start) {
-            raw.substring(start, end + 1).trim()
-        } else {
-            "{}"
-        }
-    }
-
-    private fun executeAiCallWithClient(
-        client: AiClient,
-        prompt: String,
-        userMessage: ChatMessage,
-        userPayload: String
-    ): String {
-        return if (client.supportsToolCalling()) {
-            val chatRes = client.chat(
-                messages = listOf(
-                    ChatMessage.system(prompt),
-                    userMessage
-                ),
-                jsonMode = true,
-                customReadTimeoutMs = BATCH_READ_TIMEOUT_MS
-            )
-            chatRes.content ?: ""
-        } else {
-            client.ask(userPayload)
-        }
-    }
-
     companion object {
-        private const val BATCH_READ_TIMEOUT_MS = 180000 // 3 minutes
+        private const val BATCH_READ_TIMEOUT_MS = 120000
     }
 }

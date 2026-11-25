@@ -5,18 +5,18 @@ Este documento describe la arquitectura interna, diseño de capas, flujo de dato
 ---
 
 ## 0. Navegación Principal (`ui/home`)
-- **`HomeActivity`** es el launcher, con barra inferior y cuatro pestañas:
-  - **Hoy** (`TodayFragment`): estado de dispositivos, barra "Preguntar al agente" (abre `ChatActivity` con `EXTRA_INITIAL_QUERY` o STT), "Tu día" compuesto con `RoutineRunner.compose` (agenda, recordatorios, tareas, cumpleaños; TRM y clima en una segunda línea) y acciones rápidas.
-  - **Biblioteca** (`LibraryFragment`): lista unificada respaldada por `SearchIndex` (recientes o búsqueda mientras se escribe), con filtros por tipo. Abre `NoteDetailActivity` / `RecordingDetailActivity`.
-  - **Agente** (`AgentFragment`): chat y voz, estado de `ActionPolicy`, rutinas (plantillas, editor, activar o desactivar, "Probar", borrar con pulsación larga).
-  - **Ajustes** (`MoreFragment`): accesos a Dispositivos, Gafas, Audífonos, IA/Voz/Notificaciones/Respaldo, Apps, Permisos y Registro de actividad.
-- **`PermissionsActivity`**: centro de permisos (propósito, estado y botón para conceder). Se muestra una vez en el primer arranque si falta un permiso esencial.
+- **`HomeActivity`** es el launcher en **Jetpack Compose** (`HomeScreens.kt`, sin Fragments ni ViewBinding), con barra inferior y cuatro pestañas respaldadas por ViewModels:
+  - **Hoy** (`TodayScreen` + `TodayViewModel`): estado de dispositivos, tarjeta de error accionable (`AppError` con botón **Reintentar**), barra "Preguntar al agente" (abre `ChatActivity` con `EXTRA_INITIAL_QUERY` o STT), "Tu día" compuesto con `RoutineRunner.compose` (agenda, recordatorios, tareas, cumpleaños; TRM y clima usando `Prefs.userLocale`/`userCurrency`) y acciones rápidas.
+  - **Biblioteca** (`LibraryScreen` + `LibraryViewModel`): lista unificada respaldada por `SearchIndex` (recientes o búsqueda en vivo), con filtros por tipo. Abre `NoteDetailActivity` / `RecordingDetailActivity`.
+  - **Agente** (`AgentScreen` + `AgentViewModel`): chat y voz, estado de `ActionPolicy`, rutinas (plantillas, editor, activar/desactivar, "Probar", borrado).
+  - **Ajustes** (`MoreScreen`): accesos a Dispositivos, Gafas, Audífonos, Hub de Ajustes (`SettingsActivity`), IA, Apps de notificaciones, Permisos y Registro de actividad.
+- **`PermissionsActivity`** (`ui/permissions/PermissionCatalog`): centro de permisos Compose (propósito, estado y botón para conceder). Se muestra una vez en el primer arranque si falta un permiso esencial.
 
 ## 0.1 Servicios del Asistente
 - **Búsqueda** (`search/SearchIndex`): FTS4 en `myvu_search.db`, un dato derivado que se reconstruye cuando cambia la firma del contenido. Indexa notas, grabaciones (título, transcripción, resumen, puntos de acción), recordatorios, tareas y chat. Texto normalizado sin acentos, prefijos y ranking (título ×3). Lo usan la Biblioteca y la skill `rag-history-search`.
 - **Rutinas** (`routines/`): `ScheduledRoutine` + `RoutineStore` (JSON en preferencias), `RoutineRunner` (componer y entregar por notificación, voz o HUD), `RoutineScheduler`/`RoutineReceiver` (alarma exacta por rutina, se reprograma en `BootReceiver`), skill `schedule-routine`.
 - **Datos**: `BirthdayService` (eventos de cumpleaños de los contactos) y `GmailService` (no leídos de la bandeja principal con la API de Gmail y el scope `gmail.readonly`; si no está disponible, usa las notificaciones).
-- **Errores** (`core/errors/AppError`): `AppError.from(Throwable)` → mensaje en es-CO + log técnico; `Throwable.userMessage(where)`; `attempt(what) { }` para trabajo best-effort registrado. `CrashReporter` rota `logs/crash_log*.txt` (1 MB × 5), y el Registro de actividad los incluye al compartir.
+- **Errores** (`core/errors/AppError`): `AppError.from(Throwable)` → mensaje localizado + log técnico; `Throwable.userMessage(where)`; `attempt(what) { }` para trabajo best-effort registrado; `ConnectionManager.lastErrorFlow` alimenta directamente a `TodayViewModel` y `GlassPanelViewModel` para mostrar tarjetas de error con acción **Reintentar**. `CrashReporter` guarda y rota `filesDir/logs/crash_log*.txt` (1 MB × 5) en almacenamiento interno sin absorber excepciones en release, y el Registro de actividad los incluye al compartir.
 - **Voz y notificaciones**: `core/locale/SpeechNormalizer` (es-CO) y `service/NotificationDigest` (N palabras).
 
 
@@ -74,10 +74,10 @@ La aplicación actúa como puente bidireccional entre el sistema operativo Andro
 - **`FrameReassembler`**: Ensambla paquetes fragmentados debido a los límites MTU del buffer de transmisión Bluetooth.
 
 ### 2.2 Bluetooth Low Energy (`com.myvu.client.transport.ble`)
-- **`BleTransport`**: Gestiona el canal GATT para dispositivos emparejados o modo bajo consumo. Mapea diagnósticos detallados de desconexión como `147` (`GATT_CONNECTION_TIMEOUT`).
-- **`GlassesScanner`**: Escáner BLE que detecta anuncios de gafas Myvu por coincidencia de nombre ("MYVU") y UUIDs de servicio (`0x0bd3`, `0x0bd1`), permitiendo auto-descubrimiento sin requerir entrada manual de la dirección MAC.
-- **`GattQueue`**: Cola secuencial de operaciones GATT (lecturas, escrituras, habilitación de descriptores de notificación) para evitar colisiones nativas en la pila Bluetooth de Android.
-- **`BleHeartbeat`**: Envío periódico de paquetes ping/pong para monitorizar el enlace activo y detectar desconexiones silenciosas.
+- **`BleTransport`**: Gestiona el canal GATT para dispositivos emparejados o modo bajo consumo. Reintenta fallos transitorios de conexión inicial tanto `133` (`GATT_ERROR`) como `147` (`GATT_CONNECTION_TIMEOUT`) antes de abrir la sesión, marca `disconnectReported = true` y detiene el heartbeat al inicio de `close()` para suprimir falsos `onDisconnected` tras cierres intencionales, rastrea fallos consecutivos de escritura (`MAX_CONSECUTIVE_WRITE_FAILURES = 4`, reiniciado ante `GATT_SUCCESS` o notificaciones entrantes) y cachea `lastRequestedPriority` para evitar llamadas redundantes a `requestConnectionPriority` (`BALANCED` durante burst inicial, `LOW_POWER` tras estabilización y `HIGH` temporal en ráfagas activas).
+- **`GlassesScanner`**: Escáner BLE que detecta anuncios de gafas Myvu aplicando `ScanFilter` por UUIDs (`0x0bd3`, `0x0bd1`) o MAC objetivo conocida en modo `LOW_POWER` por defecto (`LOW_LATENCY` solo en emparejado inicial), con fallback sin filtro cuando no existen coincidencias para compatibilidad con anuncios únicamente por nombre ("MYVU").
+- **`GattQueue`**: Cola secuencial de operaciones GATT (`MAX_RETRIES = 8`, `RETRY_DELAY_MS = 60L`, `WATCHDOG_MS = 5000L`) con callback `onOpFailed: ((GattOp, String) -> Unit)?` que propaga timeouts, `status != GATT_SUCCESS`, pérdida de conexión o agotamiento de reintentos hacia `BleTransport.handleGattOpFailed()`, evitando que fallos en `enableNotifications` o `discoverServices` dejen el enlace colgado sin `BleHeartbeat`.
+- **`BleHeartbeat`**: Envío periódico de pings (`HEARTBEAT_DATA` cada `20s`, extendido a `35s` tras actividad reciente) con guardia `isLinkActive: (() -> Boolean)?` para detenerse limpiamente sin encolar escrituras muertas si el enlace cayó.
 - **`BleReassembler` / `BleMessageChannel`**: Manejo de fragmentación y reensamblado en características BLE con MTU variable (23 a 517 bytes).
 
 ---
@@ -105,11 +105,15 @@ Los metadatos y configuraciones se empaquetan en estructuras **Type-Length-Value
 
 ## 4. Servicios de Segundo Plano (`com.myvu.client.service`)
 
-### 4.1 `MyvuService` (Foreground Service)
-- Configurado con tipo de servicio en primer plano `connectedDevice` (requerido por Android 14+).
-- Mantiene el socket de transporte siempre vivo en una Coroutine ligada al ciclo del servicio.
+### 4.1 `MyvuService` (Foreground Service) y Perfil Cero en Reposo
+- Configurado con tipos de servicio en primer plano `connectedDevice` y `microphone` (requeridos por Android 14/15/16) con manejo de `onTimeout` y captura segura de `ForegroundServiceStartNotAllowedException`.
+- Mantiene la sesión de transporte BLE/RFCOMM y coordina recursos bajo demanda (`applyIdleResourceState` / `syncIdleResources`):
+  - `MediaSession` se inicializa inactiva (`isActive = false`) y solo se activa mientras exista un dispositivo conectado o en conexión; al quedar 0 dispositivos conectados vuelve a inactivo y se libera `TextToSpeechHelper.shutdown()` (eliminando inicialización TTS en frío en `onCreate`).
+  - `HealthService.syncWithConnectedDevices()` registra sensores de pasos (`TYPE_STEP_COUNTER` batched 60s) únicamente cuando hay dispositivos conectados y no instancia el servicio si está en reposo.
+  - `ContextualHudWorker.sync()` solo se agenda cuando `Prefs.proactiveHudEnabled` y la conexión de gafas está en `ConnectionState.READY`, cancelándose en `teardown()`, `ACTION_STOP` y `TotalDisconnectHelper`.
+  - `ServiceWatchdogReceiver` opera cada `60 min` con `WorkManager` y verifica `isBluetoothEnabled()` antes de intentar arrancar `MyvuService`.
 - Punto único de despacho: recibe eventos de las gafas (toques en el touchpad, comandos de voz) y los canaliza al motor de habilidades o a la interfaz de usuario.
-- Notificación persistente con estado de batería y reconexión manual/automática.
+- Notificación persistente con estado de batería, modo de espera pasiva (`"En espera pasiva (bajo consumo)"` cuando `isWaitingPassiveScan()`), errores de conexión (`AppError`) y reconexión manual/automática (`ACTION_RETRY_CONNECTION`).
 
 ### 4.2 `MirrorNotificationListener` y Enrutamiento Multi-Dispositivo
 - Implementa `NotificationListenerService`.
@@ -133,15 +137,15 @@ Los metadatos y configuraciones se empaquetan en estructuras **Type-Length-Value
 - Permite acciones de accesibilidad para automatizar el envío de mensajes de texto en aplicaciones como WhatsApp, Telegram y SMS sin requerir manipulación manual del dispositivo.
 - **Watchdog de Persistencia y Auto-Activación**:
   - Al actualizar el APK (`ACTION_MY_PACKAGE_REPLACED`), Android apaga con frecuencia los servicios de accesibilidad de apps externas.
-  - `autoEnableIfPermitted(context)`: Reactiva el servicio de forma programática escribiendo en `Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES` si la app posee permiso `android.permission.WRITE_SECURE_SETTINGS` (concedido una sola vez mediante `adb shell pm grant com.myvu.client android.permission.WRITE_SECURE_SETTINGS`).
+  - `autoEnableIfPermitted(context)`: Reactiva el servicio de forma programática escribiendo en `Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES` si el usuario otorgó manualmente el permiso vía `adb shell pm grant com.myvu.client android.permission.WRITE_SECURE_SETTINGS` (no se declara en el manifiesto).
   - `notifyAccessibilityDisabled(context)`: Si no tiene permiso ADB, despacha una notificación de alta prioridad (Heads-Up) con canal propio (`myvu_accessibility_alert`) que conduce directamente a la pantalla de Ajustes de Accesibilidad con un solo toque.
   - Se ejecuta proactivamente en `BootReceiver` (`MY_PACKAGE_REPLACED`, `BOOT_COMPLETED`), `MyvuService` (`onCreate`) y en la UI (`ConnectActivity` y `SettingsActivity` en `onResume`), con banner de alerta y utilidad para copiar el comando ADB al portapapeles.
 
 ### 4.4 Gestión de Audio Bluetooth Clásico (`AudioProfiles` & `ConnectionManager`)
-- **Doble Enlace (BLE + Classic Bluetooth)**: Las gafas Myvu utilizan BLE para el canal de telemetría/control y Bluetooth clásico (BR/EDR) para audio (HFP para llamadas/micrófono y A2DP para salida estéreo).
-- **Auto-conexión Proactiva**: Al pulsar "Connect" y afianzarse el enlace BLE (`onReady` y `onSessionReady`), `ConnectionManager` invoca `AudioProfiles.connect()`.
-- **Resolución de MAC Dual**: Mediante `resolveTargetDevice`, busca el dispositivo clásico emparejado en Android con nombre conteniendo `"MYVU"` o coincidencia de dirección MAC.
-- **Enlace de Proxies y Políticas**: Realiza binding asíncrono con `BluetoothProfile.HEADSET` y `BluetoothProfile.A2DP`, encola la conexión pendiente si los proxies aún no están vinculados, y aplica por reflexión `setConnectionPolicy(device, 100)` y `setPriority(device, 1000)` para forzar la reconexión de audio en el subsistema Bluetooth del sistema operativo.
+- **Doble Enlace Sin Contención (BLE primero, Classic BR/EDR diferido)**: Las gafas Myvu utilizan BLE para telemetría/control y Bluetooth clásico (BR/EDR) para audio (HFP y A2DP). En `BleTransport.onReady()`, `ConnectionManager` consulta pasivamente `audioProfiles?.currentBtStatus()` sin disparar paging clásico simultáneo al handshake ECDH + `initBurst`. Solo tras `onSessionReady()` + `AUDIO_CONNECT_DELAY_MS` (`1200ms`) invoca `connectAudioProfiles()` vía `audioConnectRunnable`, evitando colisiones en el controlador HCI durante el arranque.
+- **Resolución de MAC Dual y Liberación en Reposo**: `resolveTargetDevice` busca el dispositivo clásico emparejado con nombre `"MYVU"` o MAC coincidente. Al ejecutarse `teardown()`, `audioProfiles?.close()` libera siempre los proxies `HEADSET`/`A2DP` y su `BroadcastReceiver` para mantener RAM/IPC en cero sin dispositivo activo.
+- **Aislamiento de ACL Clásico (`BluetoothDeviceManager`)**: Si Android emite `ACTION_ACL_DISCONNECTED` para el perfil clásico mientras `ConnectionManager` mantiene la sesión BLE `READY` con esas gafas (`bleReadyForDevice`), se preserva el estado conectado en Room DB sin falsas desconexiones.
+- **Estado del Adaptador Bluetooth (`BluetoothAdapter.ACTION_STATE_CHANGED`)**: `BluetoothDeviceManager` reacciona a `STATE_OFF`/`STATE_TURNING_OFF` deteniendo escaneos, marcando dispositivos desconectados y notificando `ConnectionManager.onBluetoothAdapterOff()` (reposo inmediato sin timers ni errores en UI); ante `STATE_ON` resincroniza dispositivos y llama `onBluetoothAdapterOn()`.
 
 ### 4.5 Subsistema de Gestos Táctiles y Botón Físico (`TouchGestureManager`, `InboundRouter`, `GlassGesture`, `MediaSession`)
 - **Separación Estricta: Botón Físico de Montura vs. Sensores Táctiles de Patillas ("Patas")**:
@@ -198,16 +202,19 @@ Los metadatos y configuraciones se empaquetan en estructuras **Type-Length-Value
 ### 4.6 Gestión Inteligente de Enlace RFCOMM SPP, Supresión de Bucles y Despacho de Notificaciones
 - **Protocolo de Reposo Profundo de Flyme XR**:
   - Las gafas Meizu MYVU cierran activamente su servidor Bluetooth SPP (`CMD_SPP_SERVER_REQUEST_STATE_CLOSE`) para permitir que la radio y el microprocesador entren en modo de reposo profundo (deep sleep / suspend) cuando no hay funciones de alto ancho de banda activas (como navegación HUD o streaming de pantalla).
-  - **Supresión Definitiva del Bucle Ping-Pong RFCOMM**:
-    - **Cooldown de Reapertura (`SPP_COOLDOWN_MS = 15000L`)**: Tras el cierre del servidor SPP por las gafas, `ConnectionManager` registra `lastSppServerClosedAt`. Si el daemon BLE de las gafas emite ráfagas repetidas de `CMD_SPP_SERVER_REQUEST_CONNECT` (71) o `CMD_SPP_SERVER_REQUEST_STATE_OPEN` (72) dentro de la ventana de 15 segundos sin que haya una funcionalidad activa que requiera el relay, las solicitudes son descartadas (`handleSppOpenRequest`), previniendo ciclos de conexión/cierre cada 2 segundos.
-    - **RFCOMM Estrictamente Bajo Demanda (`isRelayFeatureActive`)**: El enlace RFCOMM de Bluetooth clásico (BR/EDR) se mantiene suspendido cuando sólo se transmiten notificaciones, telemetría o ajustes (los cuales viajan con consumo mínimo por BLE). Se activa bajo demanda exclusivamente cuando se inicia el uso del trackpad (`trackpadStart`), se graba audio por el micrófono para el asistente de IA o el usuario ejecuta una acción explícita (`wakeRelay(force = true)`).
-    - **Modo Pasivo Protegido en `RelaySupervisor.wake(force: Boolean = false)`**: Si `sppServerSuspended` está activo porque las gafas solicitaron entrar en modo pasivo de bajo consumo, cualquier invocación no forzada (`force = false`) es ignorada para no violar el estado de ahorro de energía. Únicamente eventos explícitos con `force = true` reactivan el supervisor.
+- **Supresión Definitiva del Bucle Ping-Pong RFCOMM**:
+  - **Cooldown de Reapertura (`SPP_COOLDOWN_MS = 15000L`)**: Tras el cierre del servidor SPP por las gafas, `ConnectionManager` registra `lastSppServerClosedAt`. Si el daemon BLE de las gafas emite ráfagas repetidas de `CMD_SPP_SERVER_REQUEST_CONNECT` (71) o `CMD_SPP_SERVER_REQUEST_STATE_OPEN` (72) dentro de la ventana de 15 segundos sin que haya una funcionalidad activa que requiera el relay, las solicitudes son descartadas (`handleSppOpenRequest`), previniendo ciclos de conexión/cierre cada 2 segundos.
+  - **RFCOMM Estrictamente Bajo Demanda (`isRelayFeatureActive`)**: El enlace RFCOMM de Bluetooth clásico (BR/EDR) se mantiene suspendido cuando sólo se transmiten notificaciones, telemetría o ajustes (los cuales viajan con consumo mínimo por BLE). Se activa bajo demanda exclusivamente cuando se inicia el uso del trackpad (`trackpadStart`), se graba audio por el micrófono para el asistente de IA o el usuario ejecuta una acción explícita (`wakeRelay(force = true)`).
+  - **Modo Pasivo Protegido en `RelaySupervisor.wake(force: Boolean = false)`**: Si `sppServerSuspended` está activo porque las gafas solicitaron entrar en modo pasivo de bajo consumo, cualquier invocación no forzada (`force = false`) es ignorada para no violar el estado de ahorro de energía. Únicamente eventos explícitos con `force = true` reactivan el supervisor.
 - **Umbral de Estabilidad en `RelaySupervisor` (`STABLE_RELAY_THRESHOLD_MS = 30000L`)**:
   - Requiere que el relay permanezca conectado y estable durante al menos 30 segundos continuos antes de resetear el contador de reintentos (`attempt = 0`).
   - Desconexiones tempranas no resetean el contador a 0, preservando el backoff exponencial estricto (2s -> 4s -> 8s -> 16s -> 32s -> 60s) en lugar de martillar el socket cada 2 segundos.
 - **Despacho Inmediato de Notificaciones (Zero-Latency Delivery)**:
   - Las notificaciones son tramas JSON livianas (<500 bytes) compatibles con el canal de datos BLE.
   - Si el enlace RFCOMM no está activo (`transport == null`), `sendActionNow()` despacha la notificación inmediatamente sobre el canal BLE autenticado (`bleSession`), reduciendo la latencia de entrega de 9 segundos a <50ms.
+- **Activación Conservadora en `onSessionReady(null)`**:
+  - `ConnectionManager` pasa `force = shouldForceRelayOnSessionReady(isRelayFeatureActive)` a `supervisor?.wake(...)` para no forzar la apertura del socket RFCOMM si las gafas cerraron SPP y no hay función activa que lo requiera.
+  - La sesión BLE inicia en `CONNECTION_PRIORITY_BALANCED` durante el burst inicial y desciende a `CONNECTION_PRIORITY_LOW_POWER` tras `BLE_IDLE_SETTLE_MS` (`6000ms`), salvo que `highPerfActive` esté encendido.
 
 ---
 
@@ -216,7 +223,7 @@ Los metadatos y configuraciones se empaquetan en estructuras **Type-Length-Value
 El subsistema en `com.myvu.client.skills` permite añadir funcionalidades al dispositivo y gafas de forma modular:
 
 1. **Definición de Skill**: Cada habilidad se declara en `app/src/main/assets/skills/built-in/<skill-name>/SKILL.md` con parámetros tipados.
-2. **`SkillToolConverter`**: Transforma dinámicamente las habilidades registradas en esquemas JSON Schema de herramientas (**OpenAI / LiteLLM Tool Definitions**) con sus propiedades y tipos requeridos.
+2. **`SkillToolConverter`**: Transforma dinámicamente las habilidades registradas en esquemas JSON Schema de herramientas (**OpenAI / Claude / LiteLLM Tool Definitions**) con sus propiedades y tipos requeridos.
 3. **`SkillManager` & `SkillRegistry`**: Mapea identificadores normalizados (`call_contact` <-> `call-contact`) y expone los ejecutores nativos (`SkillHandler`).
 4. **`BaseSkillHandler`**: Expone métodos para interactuar con el HUD (`renderCard()`, `showToast()`, `streamText()`).
 
@@ -251,23 +258,26 @@ El subsistema en `com.myvu.client.skills` permite añadir funcionalidades al dis
   - Uso de `SendTrampolineActivity` y `LockScreenHelper` para despachar intents multimedia sin ser bloqueados por las restricciones en segundo plano de Android.
 - **Fast-Paths en `VoiceActionRouter` y Skill Agéntica**:
   - Respuestas en <5ms para órdenes de voz frecuentes (*"reproduce [canción] en NewPipe"*, *"busca [video] en OpenTune"*, *"salta la canción"*, *"qué canción suena"*).
-  - Habilidad `app-media-control` expuesta a Gemini/LiteLLM con esquemas JSON de OpenAPI para invocación agéntica autónoma.
+  - Habilidad `app-media-control` expuesta a Gemini/LiteLLM/Claude/OpenAI con esquemas JSON de OpenAPI para invocación agéntica autónoma.
 
 ---
 
-## 6. Integración de Inteligencia Artificial (Gemini + LiteLLM & On-Device)
+## 6. Integración de Inteligencia Artificial (OpenAI / Claude / LiteLLM / Gemini & On-Device)
 
-- **Gemini vía LiteLLM Proxy con Native Tool Calling**:
-  - `LocalAiClient` se comunica con el proxy LiteLLM (`/v1/chat/completions`) soportando Function Calling nativo de Gemini.
-  - **`AgenticToolExecutor`**: Orquesta el bucle autónomo **ReAct**:
+- **Tool Calling Nativo en OpenAI (`OpenAiClient`) y Anthropic Claude (`ClaudeClient`)**:
+  - `OpenAiClient` se comunica con endpoints OpenAI / LiteLLM / Groq / Ollama (`/v1/chat/completions`) soportando Function Calling nativo y fallback automático si el modelo rechaza `response_format: json_object`.
+  - `ClaudeClient` implementa `supportsToolCalling() = true` y `chat(...)` sobre `/v1/messages` (`anthropic-version: 2023-06-01`), colocando el mensaje `system` en nivel superior, convirtiendo herramientas a `input_schema`, mapeando respuestas `tool_use` y agrupando mensajes `tool` consecutivos en bloques `user` con `tool_result`.
+  - **`AgenticToolExecutor`**: Orquesta el bucle autónomo **ReAct** con todos los clientes que soportan tool calling (`GeminiClient`, `LocalAiClient`, `OpenAiClient`, `ClaudeClient`):
     1. Envía el mensaje del usuario junto con las definiciones de herramientas (`tools: [...]`).
-    2. Si Gemini solicita invocar una o varias herramientas (`tool_calls`), la aplicación ejecuta los handlers correspondientes en segundo plano.
-    3. Retorna las observaciones a Gemini con el rol `tool` (`tool_call_id`).
-    4. Gemini sintetiza la respuesta informada final optimizada para el display HUD de las gafas AR (1-2 oraciones claras).
+    2. Si el modelo solicita invocar una o varias herramientas (`tool_calls`), la aplicación ejecuta los handlers correspondientes en segundo plano.
+    3. Retorna las observaciones con el rol `tool` (`tool_call_id`).
+    4. El modelo sintetiza la respuesta informada final optimizada para el display HUD de las gafas AR (1-2 oraciones claras).
+  - **Fallback Multi-Proveedor (`AiConversation`)**: `buildCandidateClients` arma la lista de proveedores configurados (primario + secundarios con credenciales válidas); si el proveedor primario falla en turno 1 sin texto ni acciones (`AgenticExecutionResult.failed == true`), reintenta automáticamente con el siguiente proveedor disponible.
+  - **TLS Fail-Closed (`AiHttpClient`)**: Cuando `ignoreSsl == false`, `AiHttpClient` falla cerrado ante errores `SSLException` sin degradar automáticamente la verificación de certificados.
   - **Structured Outputs**: Salida JSON garantizada (`response_format: {"type": "json_object"}`) en `NoteAiProcessor` y `MeetingAiProcessor` para extracción sin fallos de regex.
-- **Motor Local / Privado (`LocalAiClient`)**:
+- **Motor Local / Privado (`LocalAiClient` / `OpenAiClient`)**:
   - Inferencia mediante servidor local u OpenAI-compatible endpoint (LiteLLM, Ollama, vLLM) en la red local o dispositivo con soporte completo de Function Calling.
-- **Motor Nube Conversacional (Gemini Live / GeminiClient)**:
+- **Motor Nube Conversacional (Gemini Live / `GeminiClient`)**:
   - Streaming conversacional de baja latencia con Gemini Live o API REST de Gemini.
 
 ### 6.0 Entrega de Respuestas: HUD y Voz (`AiResponseDelivery`, `HudSummary`)
@@ -288,7 +298,7 @@ El subsistema en `com.myvu.client.skills` permite añadir funcionalidades al dis
   - `OpenAiTranscriptionClient`: Enriquecimiento del prompt contextual en español para transcripciones Whisper orientadas a clima, consultas y comandos.
   - **Eliminación de Latencia en Transcripción**: `AiConversation.onTranscript()` despacha `askAi(cleanText)` de manera paralela e inmediata sin demoras de subtítulos animados (`CAPTION_WORD_MS = 70L`).
   - **Supresión de Avisos Residuales en Inglés**: `InboundRouter` suprime advertencias del firmware Flyme XR (`"Just a moment, please"` y `domain_hint`) disparadas por timeouts obsoletos.
-  - En la UI (`ChatActivity` y `ChatSidebarBottomSheet`), `EXTRA_LANGUAGE` pasa el código BCP-47 como String (`Locale.getDefault().toLanguageTag()`) cumpliendo estrictamente el contrato de `RecognizerIntent`.
+  - En la UI (`ChatActivity` y `ChatSidebarBottomSheet`), `EXTRA_LANGUAGE` pasa el código BCP-47 como String (`Prefs.userLocale(context).toLanguageTag()`) cumpliendo estrictamente el contrato de `RecognizerIntent`.
 
 ### 6.1 Detección de Actividad de Voz (VAD) Adaptativa y Control de Latencia (`AiConversation`)
 - **Umbral Dinámico Post-Habla**:
@@ -368,7 +378,8 @@ Para garantizar desacoplamiento entre las capacidades físicas de cada periféri
 - **Desconexión Total Unificada (`TotalDisconnectHelper`)**:
   - Al presionar **Desconexión Total** en el Dashboard, Drawer o BottomSheet de Dispositivos, se activa `TotalDisconnectHelper.performTotalDisconnect()`:
     - Se fija `Prefs.setAutoReconnectEnabled(context, false)`, evitando cualquier reintento automático.
-    - Se invoca `ServiceWatchdogReceiver.cancelWatchdog(context)` para cancelar la alarma periódica de 15 minutos en `AlarmManager`.
+    - Se invoca `ServiceWatchdogReceiver.cancelWatchdog(context)` para cancelar el trabajo periódico en `WorkManager` y alarmas previas.
+    - Se detiene cualquier escaneo pasivo BLE pendiente (`PassiveBleScanReceiver.stop`).
     - Se libera de inmediato cualquier canal de audio Bluetooth SCO (`TouchGestureManager.releaseBluetoothSco(context)`).
     - Se inactivan los sensores de hardware (`HealthService.getInstance(context).unregisterHardwareSensor()`).
     - Se marcan todos los periféricos en Room DB como desconectados (`BluetoothDeviceDao.markAllDisconnected()`, `BluetoothDeviceManager.markAllDevicesDisconnected()`).
@@ -379,8 +390,8 @@ Para garantizar desacoplamiento entre las capacidades físicas de cada periféri
   - Sincronización única de perfiles de audio clásico (`HFP + A2DP`), impidiendo renegociaciones cíclicas de Bluetooth.
 - **Protección contra Reactivaciones Fantasma**:
   - `ServiceKeepAliveHelper.ensureServiceRunning`: aborta de inmediato si `autoReconnectEnabled` es false.
-  - `ServiceWatchdogReceiver.onReceive`: cancela la alarma y omite cualquier acción si `autoReconnectEnabled` es false.
-  - `BootReceiver`: omite reactivar el servicio tras eventos del sistema (`ACTION_USER_PRESENT`, `POWER_CONNECTED`) si el usuario se desconectó voluntariamente.
+  - `ServiceWatchdogReceiver`: cancela la tarea periódica en `WorkManager` y omite cualquier acción si `autoReconnectEnabled` es false.
+  - `BootReceiver`: no exportado, limitado a `BOOT_COMPLETED` / `MY_PACKAGE_REPLACED` y solo arranca si `autoReconnectEnabled` está activo.
   - `ConnectionManager`: en `onDisconnected()` y `fail()`, comprueba `userStopped` para no cambiar a `FAILED` ni programar reintentos en bucle cuando el usuario detuvo la conexión.
 - **Optimización Integral de Batería y Recursos (Gafas y Teléfono)**:
   - **Diálogo Continuo / Escucha Activa Per-Dispositivo (`activeListeningEnabled` / `isContinuousDialogueEnable`)**: Deshabilitado por defecto (`activeListeningEnabled = false`) para todos los dispositivos en `BluetoothDeviceEntity`. En el firmware FlymeAR de las gafas y en auriculares Bluetooth, este flag mantenía el DSP de audio y el circuito de micrófono en escucha continua, causando drenajes acelerados de ~16.5% por hora. Ahora cada dispositivo (gafas en `GlassesSettingsActivity` y auriculares en `HeadphoneSettingsActivity`) cuenta con un interruptor individual e independiente, evaluado dinámicamente por `BluetoothDeviceManager.isActiveListeningEnabled()` antes de enviarse al hardware o activarse en el motor de conversación.
@@ -389,13 +400,13 @@ Para garantizar desacoplamiento entre las capacidades físicas de cada periféri
   - **Caché Inteligente de Batería**: Las gafas reportan telemetría espontánea vía `sync_glass_battery_info`. `ConnectionManager.queryBatteryInfo()` evita emitir `get_device_info` si la batería ya es conocida y tiene menos de 15 minutos, suprimiendo despertares del procesador de las gafas.
   - **Heartbeat BLE Adaptativo con Coalescencia**: `BleHeartbeat` opera a 20s en reposo (en lugar de 10s ciegos) y pospone el pulso ante tráfico real en los canales internos/externos de `BleTransport`.
   - **Sensores de Salud de Bajo Consumo (`HealthService`)**: Uso de `SENSOR_DELAY_NORMAL` con batching de hardware de 60 segundos (`maxReportLatencyUs = 60_000_000`) y supresión de `STEP_DETECTOR` redundante cuando `STEP_COUNTER` está disponible, permitiendo al SoC del celular entrar en reposo profundo (*deep sleep*).
-  - **Watchdog Compatible con Android Doze Mode**: `ServiceWatchdogReceiver` utiliza `AlarmManager.ELAPSED_REALTIME` (sin WAKEUP), evitando despertar al dispositivo en reposo prolongado cuando el servicio en primer plano ya está corriendo saludablemente.
+  - **Watchdog Compatible con Doze vía WorkManager**: `ServiceWatchdogReceiver` usa `PeriodicWorkRequest` (15 min) respaldado por `WorkManager` en vez de `AlarmManager.set()`, manteniendo el servicio vivo solo si `autoReconnectEnabled` es true y la conexión sigue caída.
   - **Backoff Exponencial en Reconexión RFCOMM (`RelaySupervisor`)**: Evita tormentas de reintentos consecutivos tras desconexiones de socket SPP, permitiendo a la pila Bluetooth de las gafas reciclarse limpiamente.
   - **Sincronización Dinámica en Caliente**: Modificaciones en `GlassesSettingsActivity` despachan en tiempo real `AiProtocol.assistantConfig()` a las gafas sin reiniciar el enlace Bluetooth.
   - **Temporizador de Seguridad de Audio Bluetooth SCO (Gemini Live)**: `TouchGestureManager` impone un watchdog estricto de 5 minutos a los canales continuos de audio SCO, previniendo drenaje permanente de batería en auriculares, gafas y SoC si el usuario olvida la sesión activa.
   - **Liberación Inmediata de SCO en Eventos del Sistema**: Audio SCO se desconecta limpiamente en `ConnectionManager.teardown()`, `ConnectionManager.stop()` y `LockScreenHelper.lockDevice()`.
   - **Receptor de Pantalla Apagada (`Intent.ACTION_SCREEN_OFF`)**: `MyvuService` escucha el bloqueo o apagado de la pantalla del celular para abortar escaneos de búsqueda Bluetooth y forzar la liberación de audio SCO, permitiendo a los procesadores Bluetooth entrar en reposo profundo.
-  - **Auto-Cancelación de Búsqueda Bluetooth (`BluetoothDeviceManager`)**: `startScanning()` cuenta con un temporizador automático de seguridad de 12 segundos (`SCAN_TIMEOUT_MS = 12000L`) y `DeviceManagementBottomSheet` detiene activamente la búsqueda en `onDestroyView()` y `onDismiss()`.
+  - **Auto-Cancelación de Búsqueda Bluetooth (`BluetoothDeviceManager`)**: `startScanning()` cuenta con un temporizador automático de seguridad de 12 segundos (`SCAN_TIMEOUT_MS = 12000L`) y detiene el discovery clásico en cuanto detecta el target o al salir de UI.
   - **Apagado Limpio de Hilos en Segundo Plano**: `WeatherSync.stop()` invoca `net.shutdownNow()`, asegurando que no queden ejecutores huérfanos consumiendo memoria o ciclos de CPU.
 
 ---
@@ -410,7 +421,7 @@ Para garantizar desacoplamiento entre las capacidades físicas de cada periféri
 - **Compatibilidad Android (D8 / Desugar)**: `JavaVersion.VERSION_21`.
 
 ### Script de build
-`./build.sh [debug|release|both] [--clean] [--test]` (delega en `scripts/build-apk.sh`). Deja los APK en `dist/` con `SHA256SUMS`. Sin `keystore.properties` el release sale sin firmar (`*-unsigned.apk`).
+`./build.sh [debug|release|both] [--clean] [--test]` (delega en `scripts/build-apk.sh`). Verifica alineación de páginas 16 KB mediante `zipalign -c -P 16 4` y deja los APK en `dist/` con `SHA256SUMS`. Sin `keystore.properties` el release sale sin firmar (`*-unsigned.apk`).
 
 ---
 
@@ -454,7 +465,7 @@ Para delegación y automatización cotidiana con mínima fricción cognitiva:
   - **Tier 2 (Prefijo Continuo - 2000+ pts)**: Contactos que inician exactamente con la frase buscada (ej: `"Matias Castro Hijo"`).
   - **Tier 3 (Alineación Secuencial Estricta - 1200 a 1600 pts)**: Todos los tokens pedidos coinciden en orden secuencial estrictamente ascendente ($Q_0 \rightarrow Q_1 \rightarrow \dots$) dentro de los tokens del contacto.
 - **Fallback Semántico y Desordenado (Fase 2 - Solo si Fase 1 no halla coincidencia)**:
-  - **Alias y Diminutivos en Español (`SPANISH_NICKNAMES`)**: Mapeo semántico bidireccional (`"mati"` $\leftrightarrow$ `"matias"`, `"dani"` $\leftrightarrow$ `"daniel"/"daniela"`, `"sebas"` $\leftrightarrow$ `"sebastian"`, `"santi"` $\leftrightarrow$ `"santiago"`, `"juanca"` $\leftrightarrow$ `"juan carlos"`, `"pipe"` $\leftrightarrow$ `"felipe"`, `"pacho"` $\leftrightarrow$ `"francisco"`, etc.).
+  - **Alias y Diminutivos en Español (`SPANISH_NICKNAMES`)**: Mapeo semántico bidireccional (`"mati"` $\leftrightarrow$ `"matias"`, `"dani"` $\leftrightarrow$ `"daniel"`/`"daniela"`, `"sebas"` $\leftrightarrow$ `"sebastian"`, `"santi"` $\leftrightarrow$ `"santiago"`, `"juanca"` $\leftrightarrow$ `"juan carlos"`, `"pipe"` $\leftrightarrow$ `"felipe"`, `"pacho"` $\leftrightarrow$ `"francisco"`, etc.).
   - **Parentescos y Relaciones Familiares (`KINSHIP_ALIASES`)**: Mapeo semántico (`"papa"` $\leftrightarrow$ `"padre"`, `"mama"` $\leftrightarrow$ `"madre"`, `"hijo"`, `"esposa"`, etc.).
   - **Tokens Desordenados con Cobertura Total (850+ pts)**: Consultas con orden invertido (ej: `"Castro Matias"` para `"Matias Castro"`).
   - **Consultas Monotoken**: Permite la búsqueda legítima por apellido exclusivo (ej: `"Castro"`) con puntajes $\ge 400$.
@@ -506,7 +517,7 @@ La plataforma desacopla la inteligencia agéntica del hardware específico de la
   - `DAILY_BRIEFING`: Genera y reproduce el resumen ejecutivo de la jornada (clima, hora, agenda, tareas y notificaciones).
   - Controles multimedia estándar (`MEDIA_PLAY_PAUSE`, `MEDIA_NEXT`, `MEDIA_PREV`).
 - **Retroalimentación Auditiva (TTS) y Auto-Inicialización Resiliente**:
-  - `TextToSpeechHelper`: Motor nativo TTS con localización en español (`es-CO`/`es-ES`) que sintetiza confirmaciones, lecturas y respuestas habladas hacia el canal de audio del auricular o altavoz activo.
+  - `TextToSpeechHelper`: Motor nativo TTS con localización configurable (`Prefs.userLocale`) que sintetiza confirmaciones, lecturas y respuestas habladas hacia el canal de audio del auricular o altavoz activo.
   - Cuenta con sobrecarga `speak(text, queueMode, context)` con soporte de auto-inicialización en caliente si el motor aún no había sido instanciado, encolado de elocuciones pendientes (`pendingUtterances`) y método `isReady(): Boolean`.
 - **Manejo Universal de Notificaciones por Dispositivo (`DeviceNotificationMode`)**:
   - Cada dispositivo Bluetooth (gafas, auriculares, wearables) puede configurarse en cualquiera de los 4 modos de entrega:
@@ -519,9 +530,9 @@ La plataforma desacopla la inteligencia agéntica del hardware específico de la
 
 ### 11.3 UI Centralizada en Chat y Panel de Dispositivos (`ChatActivity`, `ConnectActivity` & `DeviceManagementBottomSheet`)
 - **Chat como Pantalla Principal (`MAIN`/`LAUNCHER`)**:
-  - La actividad principal de la aplicación es `ChatActivity`, garantizando interacción directa con el agente de IA, comandos rápidos y herramientas en texto o voz.
+  - La actividad principal de la aplicación es `HomeActivity` en Compose, con acceso directo a `ChatActivity` desde la pestaña Agente y widgets de acceso rápido.
 - **Gestión Multi-Dispositivo y Selector en Hero Dashboard**:
-  - `cardSelectedDevice` en `ConnectActivity` (`view_dashboard.xml`): Muestra el nombre, tipo, badge de principal y estado de conexión en tiempo real, abriendo el bottom sheet de gestión.
+  - `cardSelectedDevice` en `ConnectActivity` (`GlassPanelContent`): Muestra el nombre, tipo, badge de principal y estado de conexión en tiempo real, más tarjetas de error con acción **Reintentar**.
   - `DeviceManagementBottomSheet`:
     - Lista de dispositivos vinculados con distintivo visual `★ PRINCIPAL`, botones de conexión con protocolo Clean Switch y menú emergente para fijar como principal, configurar o desvincular.
     - Sección reactiva de dispositivos descubiertos cercanos para emparejamiento directo en un toque.
@@ -538,29 +549,22 @@ La plataforma desacopla la inteligencia agéntica del hardware específico de la
      - **Comandos AT Manos Libres HFP (`+IPHONEACCEV`)**: Escucha `android.bluetooth.headset.action.VENDOR_SPECIFIC_HEADSET_EVENT` y procesa los argumentos de batería estándar de Apple HFP (`parseAppleBatteryArgs`) en escala 0-9 para auriculares Bluetooth convencionales y TWS.
      - **Reflexión de API Oculta Android**: Invoca `device.getBatteryLevel()` al emparejar, conectar o refrescar (`refreshAllDeviceBatteries()`), sincronizando inmediatamente con la base de datos Room.
   3. **Visualización Reactiva en la UI**:
-     - Los widgets de `ChatActivity`, la cabecera de `GlassesSettingsActivity`, la cabecera de `HeadphoneSettingsActivity` y los ítems de `DeviceManagementBottomSheet` observan directamente los datos de Room / StateFlow, eliminando por completo porcentajes simulados o valores ficticios hardcodeados.
+     - Los widgets de `ChatActivity`, `GlassesSettingsActivity`, `HeadphoneSettingsActivity` y `DeviceManagementBottomSheet` observan directamente los datos de Room / StateFlow, eliminando por completo porcentajes simulados o valores ficticios hardcodeados.
 
-### 11.5 Menú de Navegación Lateral y Barra de Acceso Rápido de IA (`ChatActivity`)
-- **Menú de la Barra Lateral (Sidebar Navigation Drawer)**:
-  - Implementado mediante `DrawerLayout` y `NavigationView` (`@menu/menu_navigation_drawer`).
-  - Accesible desde el botón de hamburguesa (`@drawable/ic_menu_hamburger`) en el top bar de `ChatActivity`.
-  - Permite acceso rápido a: Chat IA (Principal), Notas de IA y Tareas, Grabadora de Voz y Reuniones, Dispositivos Bluetooth, Dashboard de Gafas AR, Ajustes de IA y Perfil, Control Trackpad, Notificaciones y Logs.
-  - La cabecera (`@layout/nav_header_drawer`) refleja en vivo el estado y nombre del dispositivo Bluetooth activo.
-  - Integrado con `OnBackPressedCallback` para cerrar el drawer con el gesto de retroceso del sistema operativo.
-- **Barra de Acceso Rápido a Funcionalidades de IA (`scrollAiQuickBar`)**:
-  - Barra horizontal de botones táctiles Material 3 situada directamente en la parte superior del chat:
-    - 📝 **Notas IA**: Apertura instantánea del repositorio de notas y recordatorios (`NotesActivity`).
-    - 🎙️ **Grabar Reunión**: Disparo autónomo de grabación de reuniones con análisis de minutos, acuerdos y mapa mental (`VoiceRecorderActivity` con flag `CATEGORY_MEETING` y `AUTO_START_RECORDING`).
-    - ☀️ **Mi Día (Briefing)**: Ejecución y lectura vocal inmediata de la jornada (clima, hora, reuniones, tareas, avisos) con registro formateado en el chat.
+### 11.5 Interfaz Compose del Chat y Navegación Unificada (`ChatActivity` & `HomeActivity`)
+- **TopBar Vectorial Unificada (`ChatActivity`)**:
+  - Se eliminó el `DrawerLayout` y menú lateral redundante; la cabecera Compose (`MyvuTopBar`) muestra título, estado del proveedor IA activo, píldora de dispositivo conectado (`StatusPill` -> `DevicesActivity`) y acceso directo a Ajustes / Skills.
+- **Barra Horizontal de Skills Rápidas (`FilterChip`)**:
+  - Acceso de 1 toque para insertar o disparar habilidades frecuentes y catálogo completo mediante diálogo filtrable, acompañado de entrada de texto con envío por Enter, dictado STT e imagen adjunta.
 
 ### 11.6 Desconexión Total, Control Maestro de Servicios y Garantía de IA Standalone
 - **Interruptor Maestro de Servicios (`swMasterService` / `swSettingsMasterService`)**:
-  - Controla globalmente la activación de servicios en segundo plano (`MyvuService`, escaneos continuos, watchdogs de alarma y reconexión automática).
+  - Controla globalmente la activación de servicios en segundo plano (`MyvuService`, escaneos continuos, watchdog WorkManager y reconexión automática).
   - Al desactivarse, ejecuta `TotalDisconnectHelper.performTotalDisconnect()` garantizando que la aplicación libere el 100% de la radio Bluetooth, canales SCO de audio y sensores de hardware para evitar cualquier drenaje innecesario de batería del móvil o los dispositivos.
   - Al activarse, reanuda la conectividad (`Prefs.setAutoReconnectEnabled(context, true)`) y reconecta los dispositivos activos.
 - **Desconexión Total (`TotalDisconnectHelper`)**:
   - Desactiva de inmediato la reconexión automática (`Prefs.setAutoReconnectEnabled(context, false)`).
-  - Cancela las alarmas de guardia (`ServiceWatchdogReceiver.cancelWatchdog()`).
+  - Cancela el trabajo periódico de guardia (`ServiceWatchdogReceiver.cancelWatchdog()`) y el escaneo pasivo BLE (`PassiveBleScanReceiver.stop()`).
   - Libera canales de audio Bluetooth SCO (`TouchGestureManager.releaseBluetoothSco()`).
   - Desregistra sensores de podómetro y salud del hardware (`HealthService.unregisterHardwareSensor()`).
   - Marca todos los dispositivos como desconectados en Room DB y detiene escaneos en curso (`BluetoothDeviceManager.markAllDevicesDisconnected()`).
@@ -568,66 +572,39 @@ La plataforma desacopla la inteligencia agéntica del hardware específico de la
   - Accesible desde el Dashboard de Gafas (`ConnectActivity`), Ajustes Generales (`SettingsActivity`), el menú lateral de navegación (`ChatActivity`) y la hoja de gestión de dispositivos (`DeviceManagementBottomSheet`).
 - **Garantía de IA 100% Standalone (Sin Dependencia de Hardware Bluetooth)**:
   - Todas las funcionalidades centrales de IA operan de forma autónoma directamente en el teléfono sin requerir gafas o audífonos conectados:
-    - **Chat IA Aura (`ChatActivity`)**: Comunicación directa vía endpoints HTTP (OpenAI, Claude, Groq, NVIDIA NIM, Local/Ollama). Accesible con botón directo en el Dashboard (`btnOpenAiChat`) y desde el menú lateral.
+    - **Chat IA Aura (`ChatActivity`)**: Comunicación directa vía endpoints HTTP (OpenAI, Claude, Groq, NVIDIA NIM, Local/Ollama, Gemini). Accesible con botón directo en el Dashboard (`btnOpenAiChat`) y desde el menú lateral.
     - **Notas y Recordatorios IA (`NotesActivity`)**: Persistencia local en base de datos Room, procesamiento de texto y resúmenes sin hardware externo.
     - **Grabadora de Reuniones y Notas de Voz (`VoiceRecorderActivity`)**: Captura audio mediante el micrófono integrado del móvil y transcribe vía STT (Groq / Whisper / Local).
     - **Resumen del Día / Mi Día (`DailyBriefingService`)**: Recopila clima, agenda del calendario, tareas y notificaciones del sistema con omisión elegante de telemetría de gafas si no están presentes, y síntesis vocal mediante el TTS del teléfono (`TextToSpeechHelper`).
 
 ---
 
-## 12. Sistema de Diseño iOS Cupertino Pro Native y Motor de Temas
+## 12. Sistema de Diseño Unificado Jetpack Compose (`MyvuTheme` & `MyvuComponents`)
 
-### 12.1 Principios de Diseño Visual (Apple HIG & Cupertino Pro Native)
-- **Superficies Semánticas y Squircles Continuos**:
-  - Implementación de curvaturas squircle continuas de 16dp (`bg_ios_card.xml`) con bordes de 0.5dp a 1dp (`ios_border`) y separación clara entre lienzo base (`ios_system_bg`) y tarjetas agrupadas (`ios_card_bg`).
-  - Separadores hairline de 0.5dp (`ios_separator`) para listas y agrupaciones.
-- **Identidad Gráfica y Launcher Adaptativo (`ic_launcher_hub`)**:
-  - Icono vectorial adaptativo que sintetiza el ecosistema de agente inteligente universal: marco de visor holográfico AR, ondas de sonido de auriculares, punto neural de asistencia de 4 puntas y sensor de telemetría sobre fondo gradiente Cupertino (`#007AFF` a `#5856D6`).
+### 12.1 Tokens Semánticos (`ui/theme/MyvuTheme.kt`)
+- Esquema Material 3 Cupertino-aligned Light/Dark controlado por `Prefs.themeMode(context)` + `CompositionLocalProvider(LocalMyvuColors)` (`MyvuTheme.colors`):
+  - `success` (`#34C759` / `#30D158`), `warning` (`#FF9500` / `#FF9F0A`), `info` (`#007AFF` / `#0A84FF`), `surfaceSubtle`, `cardBorder`, y contenedores semánticos (`successContainer`, `warningContainer`, `infoContainer`).
+- Edge-to-Edge nativo en todas las Activities mediante `enableEdgeToEdge()` y `Scaffold` padding (se eliminó `EdgeToEdgeHelper.kt` tras completar la migración 100% Compose).
 
-### 12.2 Motor de Temas Dual Dinámico (Modo Claro / Modo Oscuro)
-- **Paleta Semántica (`res/values/colors.xml` y `res/values-night/colors.xml`)**:
-  - Modo Claro: Lienzo `#F2F2F7`, tarjetas `#FFFFFF`, texto principal `#1C1C1E`, acento azul `#007AFF`, acento índigo `#5856D6`, verde `#34C759`, naranja `#FF9500`.
-  - Modo Oscuro: Lienzo `#000000`, tarjetas `#1C1C1E`, contenedores secundarios `#2C2C2E`, texto `#FFFFFF`, azul `#0A84FF`, verde `#30D158`.
-  - Mapeo de tokens heredados (`obsidian_bg`, `obsidian_container`, etc.) para garantizar retrocompatibilidad total sin romper layouts o actividades secundarias.
-- **Control y Persistencia del Modo Visual (`Prefs.kt` & `EdgeToEdgeHelper.kt`)**:
-  - Opciones de tema: Automático (sigue sistema), Claro forzado (`AppCompatDelegate.MODE_NIGHT_NO`) y Oscuro forzado (`AppCompatDelegate.MODE_NIGHT_YES`).
-  - Alternancia dinámica disponible mediante botón rápido de encabezado en `ChatActivity` (`btnThemeToggle`) y selector de botones agrupados en `SettingsActivity` (`btnThemeSystem`, `btnThemeLight`, `btnThemeDark`).
-  - `EdgeToEdgeHelper.kt`: Actualiza dinámicamente `isAppearanceLightStatusBars` e `isAppearanceLightNavigationBars` para mantener alto contraste en los iconos de la barra de estado y gestos de Android.
-
-### 12.3 Pantalla Principal: Companion Hub (`ChatActivity`)
-- **Carrusel de Widgets de Dispositivos Conectados**:
-  - Widgets horizontales con monitoreo en tiempo real del estado de conexión y nivel de batería para Gafas AR (MYVU) y Auriculares Bluetooth.
-  - Botón de acceso rápido para emparejar nuevos dispositivos.
-- **Stream de Mensajes Estilo iMessage**:
-  - Burbujas asimétricas con radios diferenciados (`bg_ios_bubble_user` en azul y `bg_ios_bubble_ai` en gris suave con avatar de IA).
-  - Barra de entrada flotante con botones redondos para adjuntos, dictado directo y envío.
-- **Barra de Navegación Inferior Cupertino (5 Pestañas)**:
-  - Pestañas fijas ergonómicas: Hub, Dispositivos/Equipos, AR Studio / HUD, Traducir en vivo y Notas de IA.
-
-### 12.4 Patrón Inset Grouped Table Views y Componentes Cupertino HIG
-- **Tarjetas Agrupadas con Esquinas Continuas (`bg_ios_card.xml` & `Card.Myvu`)**:
-  - Todas las interfaces secundarias (`GlassesSettingsActivity`, `HeadphoneSettingsActivity`, `SettingsActivity`) implementan el diseño estándar de iOS Inset Grouped Tables con bordes redondeados de 14dp a 16dp, fondo `ios_card_bg` y líneas divisorias hairline de `0.5dp` (`ios_separator`).
-  - Cabeceras de sección estandarizadas: mayúsculas pequeñas (11sp a 13sp), color secundario `ios_secondary_label`, espaciado de caracteres `letterSpacing="0.04"`.
-- **Selectores Cupertino (`bg_ios_spinner.xml` y `bg_spinner_container.xml`)**:
-  - Layer-list compuesto por un fondo redondeado suave (`ios_card_secondary`), borde sutil y glifo de chevron hacia abajo (`ic_ios_chevron_down`) alineado al extremo derecho con padding táctil de 12dp. Reemplaza la apariencia de caja plana estática de Android por un control desplegable de alta fidelidad iOS.
-- **Controles Deslizantes con Glifos de Extremo**:
-  - Sliders de brillo de pantalla HUD y volumen de audio flanqueados por iconos mínimos y máximos inline (`ic_brightness_low`, `ic_brightness_high`) idénticos a los controles nativos de brillo en iOS.
-- **Normalización Ergonómica de Botones Táctiles**:
-  - Normalización de insets verticales (`insetTop="0dp"`, `insetBottom="0dp"`) y alturas fijas de 48dp / 52dp para evitar textos truncados y deformaciones con configuraciones de accesibilidad de fuentes grandes.
+### 12.2 Librería Compartida (`ui/components/MyvuComponents.kt` & `SettingsComponents.kt`)
+- **`MyvuTopBar`**: Barra superior uniforme con icono vectorial de retorno (`Icons.AutoMirrored.Filled.ArrowBack`), subtítulo opcional y acciones.
+- **`MyvuSearchField`**: Campo de búsqueda unificado (`RoundedCornerShape(14.dp)`) con icono de lupa y botón rápido de limpieza.
+- **`StatusPill`** y **`SeverityBadge`**: Píldoras compactas de estado/batería y badges cromáticos `ERROR` / `AVISO` / `INFO` / `DEBUG`.
+- **`ActionBanner`**, **`ProgressBanner`**, **`EmptyStateCard`** y **`ConfirmDialog`**: Banners accionables para errores/crashes, progreso de micro-tareas IA, estados vacíos consistentes y diálogos destructivos (`destructive = true`).
 
 ---
 
 ## 13. Sistema de Registro de Actividad Unificado y Multidispositivo (`ActivityLogActivity` & `LogBus`)
 
 ### 13.1 Visión General y Topología de Observabilidad
-El sistema de **Activity Log** provee observabilidad unificada y en tiempo real para todos los subsistemas del ecosistema de la aplicación: el hardware de las gafas inteligentes Meizu MYVU AR, los dispositivos Bluetooth periféricos (auriculares A2DP/HFP y dispositivos BLE), la capa de inteligencia artificial (agente Aura, Gemini, proveedores STT/TTS) y el entorno operativo móvil Android (servicios en segundo plano, persistencia Room y conectividad).
+El sistema de **Activity Log** provee observabilidad unificada y en tiempo real para todos los subsistemas del ecosistema de la aplicación: el hardware de las gafas inteligentes Meizu MYVU AR, los dispositivos Bluetooth periféricos (auriculares A2DP/HFP y dispositivos BLE), la capa de inteligencia artificial (agente Aura, Gemini, OpenAI, Claude, proveedores STT/TTS) y el entorno operativo móvil Android (servicios en segundo plano, persistencia Room y conectividad).
 
 ```mermaid
 flowchart TD
     subgraph Sources ["Productores de Eventos (Event Sources)"]
         G["👓 Meizu MYVU AR<br/>(SPP/BLE, Touchpad, Key Events, HUD)"]
         B["🎧 Periféricos Bluetooth<br/>(A2DP, HFP, AT Commands, Battery)"]
-        A["🤖 Agentes de IA & Voz<br/>(Aura, Gemini, Groq, Whisper, TTS)"]
+        A["🤖 Agentes de IA & Voz<br/>(Aura, Gemini, OpenAI, Claude, Whisper, TTS)"]
         P["📱 Sistema Android & Core<br/>(Foreground Service, Room DB, Broadcasts)"]
     end
 
@@ -645,9 +622,9 @@ flowchart TD
     end
 
     subgraph UI ["Interfaz de Usuario Independiente"]
-        Activity["ActivityLogActivity<br/>(Lifecycle-aware CoroutineScope)"]
+        Activity["ActivityLogActivity<br/>(Compose + ActivityLogViewModel)"]
         FilterEngine["Motor de Filtrado en Vivo<br/>(Source Chips, Error Toggle, Query Search)"]
-        Recycler["RecyclerView + ActivityLogAdapter<br/>(Badges de Dispositivo, Sintaxis Monospace)"]
+        List["LazyColumn Compose<br/>(Badges de Dispositivo, Sintaxis Monospace)"]
     end
 
     G -->|log/glasses| Heuristics
@@ -662,7 +639,7 @@ flowchart TD
     FlowEngine -->|entryFlow.collect| Activity
     RingBuffer -->|LogBus.entries| Activity
     Activity --> FilterEngine
-    FilterEngine --> Recycler
+    FilterEngine --> List
 
     Activity -->|Exportar Logs| CacheFile
     CacheFile --> FileProv
@@ -712,7 +689,6 @@ sequenceDiagram
     participant Buffer as Deque<LogEntry> (Capacidad 2000)
     participant Flow as SharedFlow<LogEntry>
     participant UI as ActivityLogActivity
-    participant Adapter as ActivityLogAdapter
 
     Prod->>Bus: log("Conexión BLE establecida", source=GLASSES)
     alt isEnabled == false
@@ -728,15 +704,7 @@ sequenceDiagram
         end
         Bus->>Flow: tryEmit(logEntry)
         Bus->>Bus: Despachar a listeners en hilo principal si hay UI suscrita
-        Flow-->>UI: Colecta reactiva (repeatOnLifecycle STARTED)
-        UI->>UI: matchesFilter(entry)
-        alt Coincide con filtros
-            UI->>Adapter: displayedEntries.add(entry)
-            UI->>Adapter: notifyItemInserted(lastPosition)
-            opt Auto-scroll activo
-                UI->>UI: rvLogs.scrollToPosition(lastPosition)
-            end
-        end
+        Flow-->>UI: Colecta reactiva (StateFlow / LazyColumn)
     end
 ```
 
@@ -749,7 +717,7 @@ Cuando componentes legados o servicios secundarios invocan sobrecargas tradicion
 |---|---|
 | `DeviceSource.GLASSES` | `glasses`, `lens`, `myvu`, `temple`, `touchpad`, `hud`, `flyme`, `gesture`, `rfcomm`, `action_btn`, `action_button`, `glass_event`, `turn icon`, `send to lens` |
 | `DeviceSource.BLUETOOTH` | `bluetooth`, `headphone`, `headset`, `a2dp`, `audio device`, `bt device`, `ble`, `sco`, `bond`, `airpods`, `galaxy buds`, `disconnect` + `device` |
-| `DeviceSource.AI` | `gemini`, `aura`, `assistant`, `chat`, `llm`, `stt`, `tts`, `transcrib`, `whisper`, `groq`, `openai`, `ai prompt`, `speech` |
+| `DeviceSource.AI` | `gemini`, `aura`, `assistant`, `chat`, `llm`, `stt`, `tts`, `transcrib`, `whisper`, `groq`, `openai`, `claude`, `ai prompt`, `speech` |
 | `DeviceSource.PHONE` | Todo evento que no coincida con los patrones anteriores (servicios Android, Room, red local, batería móvil) |
 
 ---
@@ -760,83 +728,26 @@ Cuando componentes legados o servicios secundarios invocan sobrecargas tradicion
 2. **Buffer Circular Acotado**:
    - Tanto `BUFFER: Deque<String>` como `ENTRIES: Deque<LogEntry>` están acotados rígidamente a `CAPACITY = 2000`. Al alcanzar el límite, se descarta el registro más antiguo (`removeFirst()`) garantizando una huella de memoria predecible de aproximadamente ~250 KB aún durante sesiones prolongadas.
 3. **Sincronización Multihilo**:
-   - Las escrituras y lecturas de los buffers están sincronizadas bajo monitores intrínsecos.
+   - Las escrituras y lecturas de los buffers están sincronizadas bajo un único lock (`LOCK`), evitando condiciones de carrera entre `ENTRIES` y `BUFFER`.
    - La lista de suscriptores utiliza `CopyOnWriteArrayList` para permitir iteración concurrente segura mientras las actividades se registran o desregistran (`addListener`, `addEntryListener`).
 
 ---
 
-### 13.6 Interfaz de Usuario Independiente (`ActivityLogActivity`)
+### 13.6 Interfaz de Usuario Independiente (`ActivityLogActivity` Compose)
 
-```
-┌─────────────────────────────────────────────────────────────┐
-│ [‹] Registro de Actividad      142 eventos    [📤]   [🗑️]   │
-├─────────────────────────────────────────────────────────────┤
-│ ┌─────────────────────────────────────────────────────────┐ │
-│ │ Monitoreo de Actividad                 [  Activo (ON) ] │ │
-│ │ Captura activa de eventos de todos los dispositivos     │ │
-│ └─────────────────────────────────────────────────────────┘ │
-│ [Todos: 142] [🚨 Errores: 5] [⚠️ Avisos: 2] [👓 Gafas: 80] [🎧 BT] │
-├─────────────────────────────────────────────────────────────┤
-│ [🔍 Buscar en registros...                                ] │
-│ [Todos] [👓 Gafas] [🎧 Dispositivos BT] [📱 Teléfono] [🤖 IA]│
-│ [⚠️ Solo Errores] [✔ Auto-scroll]                          │
-├─────────────────────────────────────────────────────────────┤
-│ ┌─────────────────────────────────────────────────────────┐ │
-│ │ [👓 Gafas MYVU]  [INFO]                     20:45:12.345 │ │
-│ │ SPP RFCOMM link ready. Battery level synced: 92%        │ │
-│ └─────────────────────────────────────────────────────────┘ │
-│ ┌─────────────────────────────────────────────────────────┐ │
-│ │ 🚨 [👓 Gafas MYVU] [ERROR]                  20:45:13.004 │ │
-│ │ BT GATT disconnected unexpectedly                       │ │
-│ │ [Ver detalles del error ⌄]                              │ │
-│ └─────────────────────────────────────────────────────────┘ │
-│ ┌─────────────────────────────────────────────────────────┐ │
-│ │ [🎧 Sony WH-1000] [INFO]                     20:45:14.120 │ │
-│ │ HeadphoneGestureManager: Double tap detected -> Aura AI │ │
-│ └─────────────────────────────────────────────────────────┘ │
-└─────────────────────────────────────────────────────────────┘
-```
-
-#### 13.6.1 Capacidades de la Interfaz
 - **Diagnóstico Visual Inmediato de Errores**:
-  - Eventos de error (`Log.ERROR`) renderizados en tarjetas tintadas en rojo suave (`ios_red_tint`), con borde izquierdo/perimetral en rojo vivo (`#FF3B30`), badge rojo e icono de alerta `ic_ios_error`.
-  - Eventos de advertencia (`Log.WARN`) en tarjetas tintadas en ámbar suave (`ios_orange_tint`) con borde ámbar e icono `ic_ios_warning`.
-  - Contenedores de traza de excepción colapsables: expanden y contraen el stack trace mediante botón interactivo para un diagnóstico profundo sin saturar la vista.
-- **Barra de Métricas de Salud en Cabecera (Segmented Diagnostic Bar)**:
-  - Fila horizontal de píldoras con conteos reactivos actualizados en tiempo real: `[Todos: N]`, `[🚨 Errores: X]`, `[⚠️ Avisos: Y]`, `[👓 Gafas: Z]`, `[🎧 Audio BT: W]`.
-  - Pulsar una píldora aplica inmediatamente el filtro correspondiente sincronizando con el grupo de chips secundarios.
-- **Badges Semánticos Squircle**: Badges compactos diferenciados por color para el emisor de hardware (Azul para Gafas, Púrpura para Auriculares, Azul para IA, Gris para Teléfono/Sistema).
-- **Switch Maestro en Caliente (`swActivityLogging`)**: Conecta con `Prefs.setLoggingEnabled(context, boolean)` y `LogBus.isEnabled`. Si el usuario desactiva el switch, el buffer se limpia y la interfaz muestra una vista vacía contextual indicando que el registro está pausado.
-- **Filtros Compuestos Reactivos**:
-  - Filtro por Fuente: `ALL`, `GLASSES`, `BLUETOOTH`, `PHONE`, `AI`.
-  - Filtro de Severidad: `onlyErrors = true` (restringe a `Log.ERROR`), `onlyWarnings = true`.
-  - Búsqueda en Vivo: Coincidencia insensible a mayúsculas sobre mensaje, tag y nombre del dispositivo con botón para borrar texto.
-- **Auto-scroll Conmutable**: Si `chipAutoScroll` está activo, cualquier evento nuevo que ingrese desplaza la lista hacia el final automáticamente.
-- **Copia Rápida al Portapapeles**: Long-press en cualquier tarjeta del log copia el contenido formateado y muestra un `Toast`.
-- **Exportación Segura vía `FileProvider`**:
-  - Al pulsar el botón de compartir, compila el historial con encabezados de auditoría.
-  - Guarda en `cacheDir/myvu_activity_log.txt`.
-  - Genera la URI mediante `FileProvider.getUriForFile(this, "$packageName.fileprovider", logFile)`.
-  - Lanza `Intent(Intent.ACTION_SEND)` con flag `FLAG_GRANT_READ_URI_PERMISSION`.
-  - En caso de fallo de permisos de archivo en dispositivos restringidos, ejecuta un fallback transparente compartiendo el texto sin formato mediante el portapapeles o intent directo.
-- **Limpieza con Diálogo de Confirmación**: `MaterialAlertDialogBuilder` previene borrados accidentales antes de invocar `LogBus.clear()`.
+  - Tarjetas diferenciadas para `Log.ERROR` y `Log.WARN` con trazas de excepción expandibles bajo demanda.
+- **Píldoras de Métricas de Salud en Cabecera (Segmented Diagnostics Bar)**:
+  - Conteo en tiempo real por origen y errores con filtro instantáneo al pulsar.
+- **Switch Maestro en Caliente y Exportación Segura vía `FileProvider`**:
+  - Comparte el informe estructurado `myvu_activity_log.txt` junto con `CrashReporter` (`filesDir/logs/crash_log*.txt`) mediante `FileProvider`.
 
 ---
 
 ### 13.7 Desacoplamiento y Remoción de Interfaz Legada
-Previamente, el log existía únicamente como la pestaña 1 de un `TabLayout` en `ConnectActivity`:
-1. **Eliminación en Layouts**:
-   - `activity_connect.xml`: Removido el componente `com.google.android.material.tabs.TabLayout` y el contenedor vertical `pageLog` (junto con `rvLog`, `btnShareLog` y `btnClearLog`).
-   - `pageControls` (`NestedScrollView`) pasó a ser la vista principal directa del layout con peso 1.
-   - Se añadió el botón `btnOpenActivityLog` en la barra superior junto a ajustes.
-2. **Eliminación en Código**:
-   - `ConnectActivity.kt`: Eliminada la implementación de `LogBus.Listener`, referencias a `logAdapter`, `wireTabs()`, `crossFade()`, `shareLog()`, `onLine()`, `logAtBottom()` y `scrollToBottom()`.
-   - Se eliminó el archivo de adaptador obsoleto `LogAdapter.kt`.
-3. **Navegación Unificada**:
-   - `ChatActivity.kt` y `ConnectActivity.kt`: El selector del menú lateral (`R.id.nav_logs`) ahora inicia de forma directa e independiente `ActivityLogActivity`.
-   - `SettingsActivity.kt`: Se añadió el botón de acceso directo "Abrir Registro de Actividad Unificado" bajo la sección de logging.
+El log y el panel de control fueron migrados completamente a pantallas Compose desacopladas (`ui/log/ActivityLogActivity`, `ui/panel/GlassPanelContent`, `ui/devices/DevicesContent`).
 
-
+---
 
 ## 14. Audio de Notificaciones (Ducking y Volumen) y Pantalla Universal de Dispositivos
 
@@ -849,25 +760,55 @@ Previamente, el log existía únicamente como la pestaña 1 de un `TabLayout` en
 - Solo las notificaciones usan `duck = true`. Gestos, briefings y lectura bajo demanda hablan sin ducking.
 
 ### 14.2 Pantalla de Dispositivos (`DevicesActivity`)
-- Entradas: tarjeta "Dispositivos" en Hoy (`TodayFragment`) y "Dispositivos y conexión" en Más (`MoreFragment`). `ConnectActivity` queda como panel de gafas, alcanzable desde el menú ⋮ de la fila de gafas.
-- Datos: `BluetoothDeviceManager.getAllDevicesFlow()` (emparejados, Room), `unbondedDiscoveredDevices` e `isScanning` (cercanos). `DevicesAdapter` usa `ListAdapter` + `DiffUtil` sobre la sealed `Row` (Header, Empty, Paired, Nearby).
+- Entradas: tarjeta "Dispositivos" en Hoy (`TodayScreen`) y "Dispositivos y conexión" en Ajustes (`MoreScreen`). `ConnectActivity` queda como panel de gafas, alcanzable desde el menú ⋮ de la fila de gafas.
+- Datos: `BluetoothDeviceManager.getAllDevicesFlow()` (emparejados, Room), `unbondedDiscoveredDevices` e `isScanning` (cercanos). `DevicesContent` en Compose muestra encabezados, emparejados y cercanos.
 - Acciones por tipo (`BluetoothDeviceType`):
-  - `SMART_GLASSES`: conectar → `MyvuService` (`ACTION_START` + `EXTRA_MAC`); desconectar → `ACTION_STOP` con confirmación.
+  - `SMART_GLASSES`: conectar → `MyvuService` (`ACTION_START` + `EXTRA_MAC` + `EXTRA_USER_INITIATED`); desconectar → `ACTION_STOP` con confirmación.
   - `HEADPHONES` / `GENERIC`: conectar → `connectDeviceWithCleanSwitch`; desconectar → `disconnectAudioDevice(mac)` (solo ese perfil).
-  - Cercanos: `pairDevice(mac)`; el resultado llega por `ACTION_BOND_STATE_CHANGED` (receptor registrado en `onStart`).
-- Escaneo: `startScanning()` combina discovery clásico y LE sin filtro, con timeout de 12 s. `DevicesActivity.onStop()` detiene la búsqueda.
-- Permisos: `BLUETOOTH_SCAN` + `BLUETOOTH_CONNECT` (Android 12+) o `ACCESS_FINE_LOCATION` (anteriores). Bluetooth apagado → `ACTION_REQUEST_ENABLE`.
-- Limitaciones documentadas: sin modelo `ScannedDevice`, sin clasificación mejorada, sin verificación del perfil real antes de marcar `isConnected`, sin arranque de `MyvuService` para auriculares (ver `docs/PROJECT_MEMORY.md` §57).
+  - Cercanos: `pairDevice(mac)`; el resultado llega por `ACTION_BOND_STATE_CHANGED`.
+- Escaneo: `startScanning()` combina discovery clásico y LE, deteniendo el discovery clásico al hallar el target, con timeout de 12 s. `DevicesActivity.onStop()` detiene la búsqueda.
+- Permisos: `BLUETOOTH_SCAN` (`neverForLocation`) + `BLUETOOTH_CONNECT` (Android 12+) o `BLUETOOTH`/`BLUETOOTH_ADMIN` (`maxSdkVersion="30"`). Bluetooth apagado → `ACTION_REQUEST_ENABLE`.
 
-### 14.3 Escaneo de Gafas Sin Cambios de Filtro
-- `GlassesScanner` sigue sin `ScanFilter`: la coincidencia por subcadena "MYVU" del nombre no tiene equivalente en filtros de Android. Un filtro por UUID podría perder gafas que solo anuncian nombre; queda pendiente de prueba en hardware.
+### 14.3 Escaneo Filtrado y Pasivo BLE (`GlassesScanner` + `PassiveBleScanReceiver`)
+- `GlassesScanner.buildScanFilters(targetMac)` construye filtros hardware de Android por dirección MAC objetivo y por UUIDs de servicio Starry/MYVU (`0x0bd3`, `0x0bd1`).
+- `GlassesScanner.selectScanMode(pairing)` usa `SCAN_MODE_LOW_POWER` en reconexión y búsqueda rutinaria, reservando `SCAN_MODE_LOW_LATENCY` únicamente para el flujo de emparejamiento inicial.
+- Si el escaneo filtrado expira sin resultados en un dispositivo que solo anuncia nombre `"MYVU"`, `GlassesScanner` realiza un fallback acotado sin filtro.
+- **`PassiveBleScanReceiver`**: Registra un escaneo BLE pasivo oportunista mediante `PendingIntent` en `BluetoothLeScanner` tras superar `MAX_FAST_RECONNECT_ATTEMPTS` (cuando no hay conexión activa, BT está encendido y `autoReconnectEnabled` está activo). Cuando `passiveScanRegistered == true` (`!shouldScheduleSlowPoll(passiveScanRegistered)`), `ConnectionManager.scheduleReconnect()` suspende por completo el temporizador de sondeo activo `connectGatt`, dejando un fallback de `SLOW_RECONNECT_MS` (`30 min`) únicamente si el escaneo pasivo no está disponible.
 
+---
 
-## 15. Modernización Android 15/16, UI Compose e IA contextual (2026-11)
+## 15. Modernización Android 15/16, UI Compose, BLE, Errores e IA (2026-11)
 
-- **UI**: Compose conviven con Views. `ui/theme/MyvuTheme`, `ui/components/SettingsComponents` (`SettingsSection`, `NavRow`, `SwitchRow`, `ChoiceRow`). `MoreFragment` (pestaña Ajustes) y `AiSettingsActivity` están en Compose. En `SettingsActivity` (XML) la tarjeta de IA queda oculta (`cardAiProvider`).
-- **IA**: `ai/Persona` (estilo añadido al system prompt en `Prefs.systemPrompt`), `ai/ConversationMemory` (ventana de 6 turnos / 1500 chars, caduca a 10 min; se inyecta en `AiConversation.buildContextPayload`), `AiHttpClient` usa `provider.defaultModel` si el modelo está vacío, proveedor por defecto Claude.
+- **UI Compose completa en navegación, ajustes y dispositivos**: `ui/theme/MyvuTheme`, `ui/components/SettingsComponents` (`SettingsSection`, `NavRow`, `SwitchRow`, `ChoiceRow`, sliders y selectores segmentados, `ConfirmDialog`). Se eliminaron los Fragments y ViewBinding en las pantallas principales:
+  - **Home (`ui/home/`)**: `HomeActivity`, `HomeScreens`, `MoreScreen`, `HomeRules` y ViewModels (`TodayViewModel`, `LibraryViewModel`, `AgentViewModel`). `TodayScreen` observa `lastErrorFlow` de `ConnectionManager` y muestra tarjetas de error con botón **Reintentar**; los formatos de fecha y hora respetan `Prefs.userLocale`.
+  - **Hub de Ajustes (`ui/settings/`)**: `SettingsActivity` Compose con `SettingsRoute` (`VOICE`, `SERVICES`, `NOTIFICATIONS`, `ASSISTANT`, `BACKUP`, `APPEARANCE`), `SettingsPages`, `BackupPage`, `BackupViewModel` y `ProfileViewModel` (eliminados los XML legados de ajustes y el estilo huérfano `Switch.Myvu` de `themes.xml`).
+  - **Dispositivos y Panel de Gafas (`ui/devices/`, `ui/panel/`, `ui/device/`)**: `DevicesActivity` y `DeviceManagementBottomSheet` comparten `DevicesContent` + `DevicesViewModel` + `DeviceRules`; `ConnectActivity` usa `GlassPanelContent` + `GlassPanelViewModel` + `PairingOverlay` + `PanelRules` con `SnackbarHost` y tarjeta de error accionable (`lastError` + **Reintentar**); `GlassesSettingsActivity` y `HeadphoneSettingsActivity` usan `GlassesSettingsScreen/ViewModel` y `HeadphoneSettingsScreen/ViewModel` con `DeviceSettingsComponents` y `DeviceNotificationTester`.
+  - **Diagnóstico, Catálogos y Config IA (`ui/log/`, `ui/notifapps/`, `ui/permissions/`, `ui/AiSettingsActivity`)**: `ActivityLogActivity`, `NotificationAppsActivity`, `PermissionsActivity` y `AiSettingsActivity` (con chips de modelos sugeridos por proveedor y selector de región/moneda `es-CO/COP`, `es-MX/MXN`, `es-ES/EUR`, `es-AR/ARS`, `en-US/USD`).
+- **IA, Tool Calling y Seguridad TLS**:
+  - `AiProvider.CLAUDE.defaultModel` actualizado a `claude-haiku-4-5-20251001` y lista `suggestedModels` por proveedor.
+  - `ClaudeClient` y `OpenAiClient` implementan `supportsToolCalling() = true` y `chat(...)` para participar en `AgenticToolExecutor`.
+  - `AiConversation` incorpora `buildCandidateClients` con fallback automático entre proveedores configurados cuando el primario falla en turno 1 (`AgenticExecutionResult.failed`), e inyecta `Prefs.userLocale`/`Prefs.userCurrency`.
+  - `AiHttpClient` impone TLS estricto fail-closed cuando `ignoreSsl == false` (eliminado el downgrade automático ante `SSLException`).
+  - `TranslationSession.translateAndPush` integrado en `SmartTranslateHudHandler` para traducir mediante el `AiClient` activo (con fallback a Google Translate HTTP) y fragmentar el texto vía `HudMessageQueue`.
 - **HUD proactivo**: `hud/ContextualHudEngine` (reglas puras + límites de frecuencia) y `hud/ContextualHudWorker` (WorkManager horario, solo con gafas READY, opt-in en `Prefs.proactiveHudEnabled`).
-- **Android 15/16**: `enableOnBackInvokedCallback`, edge-to-edge (`EdgeToEdgeHelper.padSystemBars`), `BootReceiver` no exportado y sin acciones muertas, `network_security_config` con CA de usuario solo en debug, FGS bloqueado en segundo plano registrado como aviso, `onNewIntent(Intent)` no nulo.
-- **Batería BLE**: `ConnectionManager.onDeviceAclConnected` reintenta de inmediato cuando el sistema reporta ACL del objetivo; el reintento lento pasó de 10 a 15 min. El watchdog solo reinicia el servicio si está caído.
-- **Logs**: `LogBus` redacta secretos/emails siempre y la MAC en release, `trace()` solo en debug, un único lock (corrige la carrera `ENTRIES`/`BUFFER`), formateo `DateTimeFormatter` sin lock. `CrashReporter` no absorbe ni rescata en debug.
+- **Android 15/16**: `MyvuService` declara `foregroundServiceType="connectedDevice|microphone"` + `FOREGROUND_SERVICE_MICROPHONE`, maneja `onTimeout` y `ForegroundServiceStartNotAllowedException`, y distingue inicios manuales (`EXTRA_USER_INITIATED`) de automáticos sin forzar `autoReconnectEnabled`; `BootReceiver` no exportado y sin acciones muertas; `ServiceWatchdogReceiver` migrado a `WorkManager`; `WRITE_SECURE_SETTINGS` y `USE_EXACT_ALARM` eliminados del manifiesto, `BLUETOOTH`/`BLUETOOTH_ADMIN` acotados a `maxSdkVersion="30"` y `BLUETOOTH_SCAN` con `neverForLocation` (manteniendo `ACCESS_FINE_LOCATION` para clima/navegación HUD/memoria espacial), `GoogleOAuthActivity` con edge-to-edge y `enableOnBackInvokedCallback=true`; `network_security_config` con CA de usuario solo en debug.
+- **BLE, Estabilidad HUD y Consumo Cero en Reposo**: `GattQueue` propaga fallos (`onOpFailed`, 8 reintentos/60ms) hacia `BleTransport` (reintento `133`/`147`, límite de 4 escrituras fallidas consecutivas, cierre limpio sin `onDisconnected` espurio y caché de prioridad BLE) y `BleHeartbeat` (guardia `isLinkActive`); `ConnectionManager` difiere HFP/A2DP (`1200ms`) tras `onSessionReady`, arranca en `BALANCED` antes de pasar a `LOW_POWER` (`6000ms`), no fuerza relay inactivo al iniciar sesión y suspende el polling periódico cuando `PassiveBleScanReceiver` está activo (fallback `30m`); `BluetoothDeviceManager` maneja `BluetoothAdapter.ACTION_STATE_CHANGED` y aísla `ACTION_ACL_DISCONNECTED` clásico mientras BLE sigue `READY`; sin dispositivos conectados se desactivan `HealthService`, `ContextualHudWorker`, `MediaSession`, `TextToSpeechHelper`, `AudioProfiles` y el watchdog pasa a `60 min` con guardia de adaptador Bluetooth.
+- **Logs, Errores y CrashReporter**: `LogBus` redacta secretos/emails siempre y la MAC en release, `trace()` solo en debug, un único lock (corrige la carrera `ENTRIES`/`BUFFER`), formateo `DateTimeFormatter` sin lock, y llamadas unificadas sin `android.util.Log.*` en código de producción. `CrashReporter` almacena sus logs en `filesDir/logs` y delega siempre al `defaultHandler` en release sin tragar excepciones.
+- **Build & 16 KB**: `scripts/build-apk.sh` (invocado por `build.sh`) verifica la alineación a páginas de 16 KB mediante `zipalign -c -P 16 4` al recolectar los APKs debug y release en `dist/`.
+
+
+---
+
+## 16. Unificación Total Compose y Arquitectura IA por Micro-Tareas (2026-11)
+
+- **UI 100% Jetpack Compose y Limpieza de Duplicados**:
+  - **Migración completa de las 8 pantallas heredadas**: `ChatActivity`, `NotesActivity`, `NoteDetailActivity`, `VoiceRecorderActivity` (+ `LiveRecorderModalSheet` con forma de onda en `Canvas`), `RecordingDetailActivity` (reproductor con velocidad y SeekBar `Slider`), `TrackpadActivity` (`Canvas` + `pointerInput` para tap/doble-tap/long-press/swipe), `GoogleOAuthActivity` (`AndroidView(WebView)`) y paneles compartidos en `ui/common/DetailComposePanels.kt` (`AttachmentsSection`, `TaskChecklistSection`, `MindMapSection`, `AiQaChatSection`).
+  - **Eliminación de código muerto XML**: removidos 21 archivos `res/layout/*.xml` y `res/menu/menu_navigation_drawer.xml`, `EdgeToEdgeHelper`, `LiveRecordingBottomSheet`, `TrackpadView`, `VoiceRecordingAdapter`, `WaveformVisualizerView`, `ChatSidebarBottomSheet` y controladores de vistas (`AiChatController`, `AttachmentUiController`, `MindMapController`, `TaskChecklistController`).
+  - **Navegación y Limpieza de Opciones**: `HomeActivity` usa iconos vectoriales (`Icons.Filled.*`) en lugar de emojis crudos; `SettingsActivity.leave()` vuelve a `HomeActivity` cuando `isTaskRoot`; `GlassPanelContent` y `MoreScreen` consolidan accesos duplicados sin ruido de pruebas sueltas.
+  - **Dispositivos Pro & Logs Pro**: `DevicesContent` introduce tarjeta **Hero** del dispositivo activo (batería, estado, acciones rápidas y menú contextual limpio); `ActivityLogActivity` + `LogFilter` separan filtros ortogonales **Fuente × Nivel**, pausa/reanudación en vivo, copia de trazas/filtrados y banner visor integrado para crashes de `CrashReporter`.
+- **Pipeline IA Basado en Micro-Tareas (`com.myvu.client.ai.pipeline`)**:
+  - **`TextChunker`**: particionado consciente de párrafos y oraciones con solapamiento configurable (`chunkText`), usado en análisis LLM, STT/traducción y TTS.
+  - **`SmallModelTaskPipeline`**: sustituye prompts monolíticos 5-en-1 en `NoteAiProcessor` y `MeetingAiProcessor` por pasos secuenciales cortos: extracción visual -> diarización por chunk -> Map por fragmento (`PUNTOS` + `TAREAS`) -> Tree-Reduce jerárquico -> resumen ejecutivo unificado -> mapa mental Mermaid -> etiquetas, con deduplicación determinista y progreso en UI.
+  - **`AudioChunker` & `TranscriptMerger`**: segmentación de audio largo con detección de mínimo de energía/silencio y solapamiento, más fusión por coincidencia sufijo/prefijo de palabras en `OpenAiTranscriptionClient` / `WhisperLocalClient` respetando `Prefs.userLocale` y `Prefs.ignoreSsl`.
+  - **TTS y Traducción Fragmentados**: `HttpTtsClient` + `TtsPlayer` (chunks `<= 360` chars con prefetch y cancelación por `requestGeneration`), `TextToSpeechHelper` (chunks `<= 240` chars bajo un único `SpeechAudioSession`) y `TranslationSession.translateAndPush` (micro-lotes `<= 450` chars paginados en `HudMessageQueue`).
+  - **Agente Proactivo, Fechas y Agenda Real**: `AgenticToolExecutor` poda herramientas relevantes (`pruneToolsForQuery`) y limpia respuestas JSON envueltas; `ReminderTimeParser` resuelve fechas relativas, 12h/24h y `hoy`/`mañana`/`pasado mañana` con indicador `usedFallback`; `SmartAgendaPlannerHandler` calcula huecos libres y traslapes reales desde `CalendarContract`; `ScheduleRoutineHandler` soporta formatos 12h/24h localizados; `ContextualHudEngine` + `TodayViewModel`/`TodayScreen` añaden sugerencias proactivas accionables para reuniones próximas y recordatorios vencidos manteniendo consumo cero cuando no hay dispositivos conectados.

@@ -19,7 +19,7 @@ class ScheduleRoutineHandler : SkillHandler {
     override suspend fun execute(context: Context, args: JSONObject): SkillResult {
         val name = args.optString("name").trim().ifBlank { "Rutina" }
         val time = parseTime(args.optString("time"))
-            ?: return SkillResult(false, "No entendí la hora de la rutina. Usa el formato 07:00.")
+            ?: return SkillResult(false, "No entendí la hora de la rutina. Usa el formato 07:00 o 7:30 pm.")
         val actions = parseActions(args.optString("actions"))
         if (actions.isEmpty()) {
             return SkillResult(false, "Dime qué incluir: agenda, recordatorios, tareas, cumpleaños, correos, TRM o clima.")
@@ -44,10 +44,18 @@ class ScheduleRoutineHandler : SkillHandler {
             .replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "").lowercase().trim()
 
         internal fun parseTime(raw: String): Pair<Int, Int>? {
-            val m = Regex("(\\d{1,2})(?::(\\d{2}))?").find(raw) ?: return null
-            val h = m.groupValues[1].toInt()
-            val min = m.groupValues[2].ifEmpty { "0" }.toInt()
-            return if (h in 0..23 && min in 0..59) h to min else null
+            val cleaned = norm(raw).replace(".", "")
+            val m = Regex("(\\d{1,2})(?::(\\d{2}))?\\s*(am|pm)?").find(cleaned) ?: return null
+            val rawHour = m.groupValues[1].toIntOrNull() ?: return null
+            val min = m.groupValues[2].ifEmpty { "0" }.toIntOrNull() ?: return null
+            val amPm = m.groupValues[3]
+            if (min !in 0..59) return null
+            val hour = when (amPm) {
+                "am" -> if (rawHour == 12) 0 else if (rawHour in 1..11) rawHour else return null
+                "pm" -> if (rawHour == 12) 12 else if (rawHour in 1..11) rawHour + 12 else return null
+                else -> if (rawHour in 0..23) rawHour else return null
+            }
+            return hour to min
         }
 
         internal fun parseDays(raw: String): Set<Int> {

@@ -27,8 +27,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
-import androidx.core.content.ContextCompat
-import androidx.compose.runtime.LaunchedEffect
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import com.myvu.client.ai.SttProvider
@@ -51,9 +49,6 @@ import com.myvu.client.ui.components.SegmentedRow
 import com.myvu.client.ui.components.SettingsSection
 import com.myvu.client.ui.components.SliderRow
 import com.myvu.client.ui.components.SwitchRow
-import java.util.Locale
-
-private val ES_CO = Locale("es", "CO")
 
 /** Campo de texto de ajustes que se guarda al escribir. `secret` oculta el contenido (claves). */
 @Composable
@@ -72,6 +67,7 @@ private fun PrefTextField(label: String, value: String, secret: Boolean = false,
 @Composable
 fun VoicePage() {
     val ctx = LocalContext.current
+    val locale = remember { Prefs.userLocale(ctx) }
     var useAndroidStt by remember { mutableStateOf(Prefs.useAndroidStt(ctx)) }
     var stt by remember { mutableStateOf(SttProvider.fromId(Prefs.sttProvider(ctx)).takeUnless { it.isNative } ?: SttProvider.GROQ) }
     var tts by remember { mutableStateOf(TtsProvider.fromId(Prefs.ttsProvider(ctx))) }
@@ -124,7 +120,7 @@ fun VoicePage() {
             }
         }
         RowDivider()
-        SliderRow("Velocidad de la voz", String.format(ES_CO, "%.2fx", rate / 20f), rate, 10..40) {
+        SliderRow("Velocidad de la voz", String.format(locale, "%.2fx", rate / 20f), rate, 10..40) {
             rate = it; Prefs.setTtsSpeechRate(ctx, it / 20f)
         }
     }
@@ -161,7 +157,10 @@ fun ServicesPage(onOpenActivity: (Class<*>) -> Unit) {
             if (on) {
                 LogBus.log("Ajustes: activando servicios en segundo plano")
                 Prefs.setAutoReconnectEnabled(ctx, true)
-                ctx.startForegroundService(Intent(ctx, MyvuService::class.java).setAction(MyvuService.ACTION_START))
+                val startIntent = Intent(ctx, MyvuService::class.java)
+                    .setAction(MyvuService.ACTION_START)
+                    .putExtra(MyvuService.EXTRA_USER_INITIATED, true)
+                ctx.startForegroundService(startIntent)
                 master = true
                 Toast.makeText(ctx, "Servicios en segundo plano activados", Toast.LENGTH_SHORT).show()
             } else {
@@ -196,7 +195,10 @@ fun ServicesPage(onOpenActivity: (Class<*>) -> Unit) {
         RowDivider()
         ActionRow("Abrir ajustes de accesibilidad") {
             try { ctx.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
-            catch (e: Exception) { Toast.makeText(ctx, "No se pudo abrir Ajustes de accesibilidad", Toast.LENGTH_SHORT).show() }
+            catch (e: Exception) {
+                LogBus.warn("SettingsPages: Could not open accessibility settings: ${e.message}")
+                Toast.makeText(ctx, "No se pudo abrir Ajustes de accesibilidad", Toast.LENGTH_SHORT).show()
+            }
         }
         RowDivider()
         ActionRow("Copiar comando ADB", "Para conceder el permiso sin pasar por los ajustes") {

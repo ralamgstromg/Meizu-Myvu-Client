@@ -1,90 +1,144 @@
 package com.myvu.client.ui
 
-import com.myvu.client.core.errors.userMessage
-import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
-import android.view.LayoutInflater
-import android.view.View
-import android.widget.EditText
-import android.widget.LinearLayout
-import android.widget.SeekBar
-import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AlertDialog
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import androidx.core.content.ContextCompat
-import com.google.android.material.appbar.MaterialToolbar
-import com.google.android.material.button.MaterialButton
-import com.google.android.material.tabs.TabLayout
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Share
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledIconButton
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScrollableTabRow
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Tab
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
+import androidx.lifecycle.lifecycleScope
 import com.myvu.client.R
 import com.myvu.client.ai.MeetingAiProcessor
-import com.myvu.client.core.EdgeToEdgeHelper
+import com.myvu.client.app.AppLayer
+import com.myvu.client.core.DocumentExtractor
 import com.myvu.client.core.LogBus
-import com.myvu.client.core.setMarkdown
+import com.myvu.client.core.MarkdownUtils
+import com.myvu.client.core.errors.userMessage
 import com.myvu.client.database.Attachment
 import com.myvu.client.database.VoiceRecording
 import com.myvu.client.database.VoiceRecordingRepository
 import com.myvu.client.recorder.AudioPlayerManager
-import com.myvu.client.ui.common.AiChatController
-import com.myvu.client.ui.common.AttachmentUiController
-import com.myvu.client.ui.common.MindMapController
-import com.myvu.client.ui.common.TaskChecklistController
+import com.myvu.client.service.MyvuService
+import com.myvu.client.ui.common.AiQaChatSection
+import com.myvu.client.ui.common.AttachmentsSection
+import com.myvu.client.ui.common.DetailQaMessage
+import com.myvu.client.ui.common.MindMapSection
+import com.myvu.client.ui.common.TaskChecklistSection
+import com.myvu.client.ui.components.ConfirmDialog
+import com.myvu.client.ui.components.MyvuTopBar
+import com.myvu.client.ui.components.ProgressBanner
+import com.myvu.client.ui.components.StatusPill
+import com.myvu.client.ui.theme.MyvuTheme
+import kotlinx.coroutines.launch
 import org.json.JSONArray
+import java.io.File
+import java.util.Locale
 
 class RecordingDetailActivity : AppCompatActivity(), AudioPlayerManager.Listener {
 
     private var recordingId: Long = -1L
-    private var recording: VoiceRecording? = null
     private lateinit var repository: VoiceRecordingRepository
     private lateinit var aiProcessor: MeetingAiProcessor
     private val playerManager = AudioPlayerManager()
 
-    // Controllers
-    private lateinit var attachmentController: AttachmentUiController
-    private lateinit var taskController: TaskChecklistController
-    private lateinit var chatController: AiChatController
-    private lateinit var mindMapController: MindMapController
+    private var recording by mutableStateOf<VoiceRecording?>(null)
+    private var selectedTab by mutableIntStateOf(0)
+    private var processingStage by mutableStateOf<String?>(null)
 
-    // Views
-    private lateinit var toolbar: MaterialToolbar
-    private lateinit var tvDetailTitle: TextView
-    private lateinit var tvDetailDate: TextView
-    private lateinit var tvDetailTags: TextView
-    private lateinit var playerSeekBar: SeekBar
-    private lateinit var tvCurrentPosition: TextView
-    private lateinit var tvTotalDuration: TextView
-    private lateinit var btnMainPlayPause: MaterialButton
-    private lateinit var btnRewind5s: MaterialButton
-    private lateinit var btnForward5s: MaterialButton
-    private lateinit var btnSpeedToggle: MaterialButton
-    private lateinit var tabsDetail: TabLayout
-
-    // Processing banner
-    private lateinit var layProcessingBanner: LinearLayout
-    private lateinit var tvProcessingStatus: TextView
-
-    // Tab Views
-    private lateinit var viewTabTranscript: View
-    private lateinit var viewTabSummary: View
-    private lateinit var viewTabTasks: View
-    private lateinit var viewTabMindmap: View
-    private lateinit var viewTabQa: View
-
-    // Content Views
-    private lateinit var layDiarizedContainer: LinearLayout
-    private lateinit var tvRawTranscript: TextView
-    private lateinit var tvSummaryContent: TextView
-
-    private var currentSpeedIndex = 0
+    private var isPlaying by mutableStateOf(false)
+    private var currentMs by mutableIntStateOf(0)
+    private var totalMs by mutableIntStateOf(0)
+    private var speedIdx by mutableIntStateOf(0)
     private val speedOptions = floatArrayOf(1.0f, 1.25f, 1.5f, 2.0f)
     private val speedLabels = arrayOf("1.0x", "1.25x", "1.5x", "2.0x")
 
+    private var showEditTitle by mutableStateOf(false)
+    private var showConfirmDelete by mutableStateOf(false)
+
+    private val qaMessages = mutableStateListOf<DetailQaMessage>()
+    private var qaQuestion by mutableStateOf("")
+    private var qaSending by mutableStateOf(false)
+
+    private var pendingPhotoFile: File? = null
+
+    private val takePhotoLauncher = registerForActivityResult(ActivityResultContracts.TakePicture()) { success ->
+        val file = pendingPhotoFile
+        if (success && file != null && file.exists() && file.length() > 0) {
+            lifecycleScope.launch {
+                try {
+                    addAttachment(DocumentExtractor.processPhotoFile(this@RecordingDetailActivity, file))
+                } catch (e: Exception) {
+                    LogBus.error("RecordingDetailActivity: Error processing photo", e)
+                    Toast.makeText(this@RecordingDetailActivity, e.userMessage("RecordingDetailActivity"), Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
+    private val pickDocumentLauncher = registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+        if (uri != null) {
+            lifecycleScope.launch {
+                try {
+                    addAttachment(DocumentExtractor.processUriAttachment(this@RecordingDetailActivity, uri))
+                } catch (e: Exception) {
+                    LogBus.error("RecordingDetailActivity: Error picking document", e)
+                    Toast.makeText(this@RecordingDetailActivity, e.userMessage("RecordingDetailActivity"), Toast.LENGTH_SHORT).show()
+                }
+            }
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
         try {
-            setContentView(R.layout.activity_recording_detail)
-
             recordingId = intent.getLongExtra(EXTRA_RECORDING_ID, -1L)
             if (recordingId == -1L) {
                 Toast.makeText(this, "ID de grabación inválido", Toast.LENGTH_SHORT).show()
@@ -94,15 +148,113 @@ class RecordingDetailActivity : AppCompatActivity(), AudioPlayerManager.Listener
 
             repository = VoiceRecordingRepository(this)
             aiProcessor = MeetingAiProcessor(this)
+            playerManager.listener = this
 
-            bindViews()
-            EdgeToEdgeHelper.setupEdgeToEdge(this, toolbar)
-            setupPlayer()
-            setupTabs()
-            setupTopBarActions()
-            setupControllers()
+            if (!loadRecordingData()) return
 
-            loadRecordingData()
+            setContent {
+                val rec = recording
+                val displayTitle = rec?.title.orEmpty().ifBlank { "Grabación #$recordingId" }
+                val totalLabel = if (totalMs > 0) formatMs(totalMs) else rec?.formattedDuration().orEmpty()
+
+                MyvuTheme {
+                    RecordingDetailScreen(
+                        title = displayTitle,
+                        subtitle = "${rec?.category.orEmpty()} • ${rec?.formattedDuration().orEmpty()}",
+                        dateLabel = rec?.formattedDate().orEmpty(),
+                        tags = rec?.tags.orEmpty(),
+                        transcriptText = buildTranscriptDisplay(rec),
+                        summaryText = MarkdownUtils.sanitizeToMarkdown(rec?.summary.orEmpty()),
+                        actionItemsJson = rec?.actionItems.orEmpty(),
+                        mindmapData = rec?.mindmapData.orEmpty(),
+                        attachments = rec?.getAttachments().orEmpty(),
+                        selectedTab = selectedTab,
+                        processingStage = processingStage,
+                        isPlaying = isPlaying,
+                        currentMs = currentMs,
+                        totalMs = totalMs,
+                        currentLabel = formatMs(currentMs),
+                        totalLabel = totalLabel,
+                        speedLabel = speedLabels[speedIdx],
+                        qaMessages = qaMessages,
+                        qaQuestion = qaQuestion,
+                        qaSending = qaSending,
+                        onBack = { finish() },
+                        onTabSelect = { selectedTab = it },
+                        onEditTitle = { showEditTitle = true },
+                        onAnalyzeAi = ::startAiProcessing,
+                        onSendToGlasses = ::sendToGlasses,
+                        onShare = ::shareContent,
+                        onDelete = { showConfirmDelete = true },
+                        onTogglePlay = { rec?.let { playerManager.togglePlayPause(it.audioPath) } },
+                        onRewind5s = { playerManager.seekTo((currentMs - 5000).coerceAtLeast(0)) },
+                        onForward5s = { playerManager.seekTo((currentMs + 5000).coerceAtMost(totalMs.coerceAtLeast(0))) },
+                        onSeek = { targetMs -> currentMs = targetMs; playerManager.seekTo(targetMs) },
+                        onCycleSpeed = {
+                            speedIdx = (speedIdx + 1) % speedOptions.size
+                            playerManager.setSpeed(speedOptions[speedIdx])
+                        },
+                        onTakePhoto = ::launchCamera,
+                        onPickFile = ::launchFilePicker,
+                        onRemoveAttachment = ::removeAttachment,
+                        onAskAboutAttachment = { q -> selectedTab = 4; qaQuestion = q },
+                        onTasksJsonChanged = { updated ->
+                            recording?.let {
+                                it.actionItems = updated
+                                repository.updateRecording(it)
+                                loadRecordingData()
+                            }
+                        },
+                        onQaQuestionChange = { qaQuestion = it },
+                        onSendQa = ::sendQaQuestion
+                    )
+
+                    if (showEditTitle) {
+                        var titleEdit by remember(displayTitle) { mutableStateOf(rec?.title.orEmpty()) }
+                        AlertDialog(
+                            onDismissRequest = { showEditTitle = false },
+                            title = { Text("Editar título") },
+                            text = {
+                                OutlinedTextField(
+                                    value = titleEdit,
+                                    onValueChange = { titleEdit = it },
+                                    singleLine = true,
+                                    label = { Text("Título") },
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            },
+                            confirmButton = {
+                                TextButton(onClick = {
+                                    recording?.let {
+                                        it.title = titleEdit.trim()
+                                        repository.updateRecording(it)
+                                        loadRecordingData()
+                                    }
+                                    showEditTitle = false
+                                }) { Text("Guardar") }
+                            },
+                            dismissButton = { TextButton(onClick = { showEditTitle = false }) { Text("Cancelar") } }
+                        )
+                    }
+
+                    if (showConfirmDelete) {
+                        ConfirmDialog(
+                            title = "Eliminar grabación",
+                            text = "¿Deseas eliminar esta grabación y su audio? Esta acción no se puede deshacer.",
+                            confirmLabel = "Eliminar",
+                            destructive = true,
+                            onConfirm = {
+                                playerManager.stop()
+                                repository.deleteRecording(recordingId)
+                                Toast.makeText(this@RecordingDetailActivity, "Grabación eliminada", Toast.LENGTH_SHORT).show()
+                                showConfirmDelete = false
+                                finish()
+                            },
+                            onDismiss = { showConfirmDelete = false }
+                        )
+                    }
+                }
+            }
 
             val autoProcess = intent.getBooleanExtra(EXTRA_AUTO_PROCESS, false)
             if (autoProcess || (recording?.summary.isNullOrBlank() && recording?.rawTranscript.isNullOrBlank())) {
@@ -115,288 +267,135 @@ class RecordingDetailActivity : AppCompatActivity(), AudioPlayerManager.Listener
         }
     }
 
-    private fun bindViews() {
-        toolbar = findViewById(R.id.toolbarDetail)
-        tvDetailTitle = findViewById(R.id.tvDetailTitle)
-        tvDetailDate = findViewById(R.id.tvDetailDate)
-        tvDetailTags = findViewById(R.id.tvDetailTags)
-
-        playerSeekBar = findViewById(R.id.seekBarAudio)
-        tvCurrentPosition = findViewById(R.id.tvCurrentPosition)
-        tvTotalDuration = findViewById(R.id.tvTotalDuration)
-        btnMainPlayPause = findViewById(R.id.btnMainPlayPause)
-        btnRewind5s = findViewById(R.id.btnRewind5s)
-        btnForward5s = findViewById(R.id.btnForward5s)
-        btnSpeedToggle = findViewById(R.id.btnSpeedToggle)
-        tabsDetail = findViewById(R.id.tabLayoutDetail)
-
-        layProcessingBanner = findViewById(R.id.layProcessingBanner)
-        tvProcessingStatus = findViewById(R.id.tvProcessingStatus)
-
-        viewTabTranscript = findViewById(R.id.viewTabTranscript)
-        viewTabSummary = findViewById(R.id.viewTabSummary)
-        viewTabTasks = findViewById(R.id.viewTabTasks)
-        viewTabMindmap = findViewById(R.id.viewTabMindmap)
-        viewTabQa = findViewById(R.id.viewTabQa)
-
-        layDiarizedContainer = findViewById(R.id.layDiarizedContainer)
-        tvRawTranscript = findViewById(R.id.tvRawTranscript)
-        tvSummaryContent = findViewById(R.id.tvSummaryContent)
-    }
-
-    private fun setupControllers() {
-        // 1. Attachments Controller
-        attachmentController = AttachmentUiController(
-            activity = this,
-            btnTakePhoto = findViewById(R.id.btnRecordingTakePhoto),
-            btnAttachFile = findViewById(R.id.btnRecordingAttachFile),
-            laySection = findViewById(R.id.layRecordingAttachmentsSection),
-            tvHeader = findViewById(R.id.tvRecordingAttachmentsHeader),
-            layList = findViewById(R.id.layRecordingAttachmentsList),
-            onAttachmentAdded = { att -> addAttachment(att) },
-            onAttachmentRemoved = { att -> removeAttachment(att) },
-            onAskAiInChat = { query ->
-                tabsDetail.getTabAt(4)?.select()
-                chatController.setQuestionText(query)
-            }
-        )
-
-        // 2. Task Checklist Controller
-        taskController = TaskChecklistController(
-            activity = this,
-            layTasksContainer = findViewById(R.id.layMeetingTasksContainer),
-            btnAddManualTask = findViewById(R.id.btnAddNewManualTask),
-            btnExportToTodo = findViewById(R.id.btnExportAllTasksToTodo),
-            defaultCategory = "Grabaciones",
-            onTasksChanged = { updatedJson ->
-                recording?.let {
-                    it.actionItems = updatedJson
-                    repository.updateRecording(it)
-                }
-            }
-        )
-
-        // 3. Mind Map Controller
-        mindMapController = MindMapController(
-            activity = this,
-            webView = findViewById(R.id.wvInteractiveMindMap),
-            scrollText = findViewById(R.id.scrollMindmapText),
-            tvMindmapText = findViewById(R.id.tvMindmapContent),
-            btnToggleMode = findViewById(R.id.btnToggleMindMapView)
-        )
-
-        // 4. AI QA Chat Controller
-        chatController = AiChatController(
-            activity = this,
-            layChatMessages = findViewById(R.id.layQaChatMessages),
-            scrollChat = findViewById(R.id.scrollQaChat),
-            etQuestion = findViewById(R.id.etQaQuestion),
-            btnSend = findViewById(R.id.btnSendQaQuestion),
-            onExecuteAiQuery = { question, onComplete ->
-                recording?.let { rec ->
-                    aiProcessor.askQuestionAboutRecording(rec, question) { result ->
-                        onComplete(result.getOrNull())
-                    }
-                } ?: onComplete(null)
-            }
-        )
-    }
-
-    private fun loadRecordingData() {
-        try {
-            recording = repository.getRecordingById(recordingId)
-            val rec = recording ?: run {
-                Toast.makeText(this, "Grabación no encontrada", Toast.LENGTH_SHORT).show()
-                finish()
-                return
-            }
-
-            val displayTitle = rec.title.ifBlank { "Grabación #${rec.id}" }
-            toolbar.title = displayTitle
-            tvDetailTitle.text = displayTitle
-            toolbar.subtitle = "${rec.category} • ${rec.formattedDuration()}"
-            tvDetailDate.text = rec.formattedDate()
-            tvDetailTags.text = if (rec.tags.isNotBlank()) "🏷️ ${rec.tags}" else "🏷️ Sin tags"
-            tvTotalDuration.text = rec.formattedDuration()
-
-            // Populate Transcript
-            populateTranscript(rec)
-
-            // Populate Summary with Markdown
-            val summaryText = if (rec.summary.isNotBlank()) {
-                com.myvu.client.core.MarkdownUtils.sanitizeToMarkdown(rec.summary)
-            } else {
-                "*Aún no se ha generado un resumen.*\n\nToca el botón ✨ arriba a la derecha para procesar la grabación con IA."
-            }
-            tvSummaryContent.setMarkdown(summaryText)
-
-            // Populate Tasks & Mind Map & Attachments
-            taskController.populateTasks(rec.actionItems)
-            mindMapController.loadMindMap(displayTitle, rec.mindmapData)
-            attachmentController.renderAttachments(rec.getAttachments())
-        } catch (e: Exception) {
-            LogBus.error("RecordingDetailActivity: Error loading recording data", e)
+    private fun loadRecordingData(): Boolean {
+        val rec = repository.getRecordingById(recordingId) ?: run {
+            Toast.makeText(this, "Grabación no encontrada", Toast.LENGTH_SHORT).show()
+            finish()
+            return false
         }
+        recording = rec
+        if (totalMs == 0 && rec.durationMs > 0L) {
+            totalMs = rec.durationMs.toInt()
+        }
+        return true
     }
 
-    private fun addAttachment(attachment: Attachment) {
-        val rec = recording ?: return
-        val list = rec.getAttachments().toMutableList()
-        list.add(attachment)
-        rec.attachmentsJson = Attachment.listToJson(list)
-        repository.updateAttachments(rec.id, rec.attachmentsJson)
-        attachmentController.renderAttachments(list)
-        Toast.makeText(this, "Adjunto añadido: ${attachment.fileName}", Toast.LENGTH_SHORT).show()
-    }
-
-    private fun removeAttachment(attachment: Attachment) {
-        val rec = recording ?: return
-        val list = rec.getAttachments().toMutableList()
-        list.removeAll { it.id == attachment.id }
-        rec.attachmentsJson = Attachment.listToJson(list)
-        repository.updateAttachments(rec.id, rec.attachmentsJson)
-        attachmentController.renderAttachments(list)
-    }
-
-    private fun populateTranscript(rec: VoiceRecording) {
+    private fun buildTranscriptDisplay(rec: VoiceRecording?): String {
+        if (rec == null) return ""
         val diarizedJson = rec.diarizedTranscript
         if (diarizedJson.isNotBlank() && diarizedJson.startsWith("[")) {
             try {
                 val array = JSONArray(diarizedJson)
                 if (array.length() > 0) {
-                    tvRawTranscript.visibility = View.GONE
-                    val sb = StringBuilder()
-                    for (i in 0 until array.length()) {
-                        val turn = array.getJSONObject(i)
-                        val speaker = turn.optString("speaker", "Hablante")
-                        val text = turn.optString("text", "")
-                        val startMs = turn.optInt("startMs", 0)
-                        sb.appendLine("🎙️ **$speaker** (${formatMs(startMs)}):")
-                        sb.appendLine(text)
-                        sb.appendLine()
-                    }
-                    tvRawTranscript.setMarkdown(sb.toString().trim())
-                    tvRawTranscript.visibility = View.VISIBLE
-                    return
+                    return buildString {
+                        for (i in 0 until array.length()) {
+                            val turn = array.getJSONObject(i)
+                            val speaker = turn.optString("speaker", "Hablante")
+                            val text = turn.optString("text", "")
+                            val startMs = turn.optInt("startMs", 0)
+                            appendLine("$speaker (${formatMs(startMs)}):")
+                            appendLine(text)
+                            appendLine()
+                        }
+                    }.trim()
                 }
             } catch (e: Exception) {
                 LogBus.warn("RecordingDetailActivity: Error parsing diarized transcript: ${e.message}")
             }
         }
-
-        // Fallback to raw transcript
-        tvRawTranscript.visibility = View.VISIBLE
-        tvRawTranscript.text = rec.rawTranscript.ifBlank { "Transcripción no disponible." }
+        return rec.rawTranscript.ifBlank { "Transcripción no disponible." }
     }
 
-    private fun setupPlayer() {
-        playerManager.listener = this
-
-        btnMainPlayPause.setOnClickListener {
-            val rec = recording ?: return@setOnClickListener
-            playerManager.togglePlayPause(rec.audioPath)
-        }
-
-        btnRewind5s.setOnClickListener {
-            val curPos = playerSeekBar.progress
-            playerManager.seekTo((curPos - 5000).coerceAtLeast(0))
-        }
-
-        btnForward5s.setOnClickListener {
-            val curPos = playerSeekBar.progress
-            playerManager.seekTo((curPos + 5000).coerceAtMost(playerSeekBar.max))
-        }
-
-        btnSpeedToggle.setOnClickListener {
-            currentSpeedIndex = (currentSpeedIndex + 1) % speedOptions.size
-            val speed = speedOptions[currentSpeedIndex]
-            playerManager.setSpeed(speed)
-            btnSpeedToggle.text = speedLabels[currentSpeedIndex]
-        }
-
-        playerSeekBar.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onProgressChanged(seekBar: SeekBar?, progress: Int, fromUser: Boolean) {
-                if (fromUser) {
-                    playerManager.seekTo(progress)
-                    tvCurrentPosition.text = formatMs(progress)
-                }
-            }
-            override fun onStartTrackingTouch(seekBar: SeekBar?) {}
-            override fun onStopTrackingTouch(seekBar: SeekBar?) {}
-        })
-    }
-
-    private fun setupTopBarActions() {
-        toolbar.setNavigationOnClickListener { finish() }
-
-        findViewById<View>(R.id.btnEditRecordingTitle)?.setOnClickListener { showEditTitleDialog() }
-        tvDetailTitle.setOnClickListener { showEditTitleDialog() }
-
-        findViewById<View>(R.id.btnReAnalyzeAi)?.setOnClickListener {
-            startAiProcessing()
-        }
-
-        findViewById<View>(R.id.btnSendToGlasses)?.setOnClickListener {
-            sendToGlasses()
-        }
-
-        findViewById<View>(R.id.btnShareRecording)?.setOnClickListener {
-            shareContent()
-        }
-
-        findViewById<View>(R.id.btnDeleteRecording)?.setOnClickListener {
-            confirmDelete()
+    private fun launchCamera() {
+        try {
+            val photosDir = File(getExternalFilesDir(null), "attachments").apply { mkdirs() }
+            val photoFile = File(photosDir, "IMG_${System.currentTimeMillis()}.jpg")
+            pendingPhotoFile = photoFile
+            val photoUri = FileProvider.getUriForFile(this, "$packageName.fileprovider", photoFile)
+            takePhotoLauncher.launch(photoUri)
+        } catch (e: Exception) {
+            LogBus.error("RecordingDetailActivity: Failed to launch camera", e)
+            Toast.makeText(this, e.userMessage("RecordingDetailActivity"), Toast.LENGTH_SHORT).show()
         }
     }
 
-    private fun showEditTitleDialog() {
+    private fun launchFilePicker() {
+        try {
+            pickDocumentLauncher.launch(
+                arrayOf(
+                    "application/pdf",
+                    "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                    "application/msword",
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                    "application/vnd.ms-excel",
+                    "text/plain",
+                    "text/markdown",
+                    "text/csv",
+                    "application/json",
+                    "image/*"
+                )
+            )
+        } catch (e: Exception) {
+            LogBus.error("RecordingDetailActivity: Failed to launch file picker", e)
+            Toast.makeText(this, e.userMessage("RecordingDetailActivity"), Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private fun addAttachment(attachment: Attachment) {
         val rec = recording ?: return
-        val input = EditText(this).apply {
-            setText(rec.title)
-            setSelection(rec.title.length)
-            setHint("Título...")
-            setTextColor(ContextCompat.getColor(context, R.color.on_surface_obsidian))
-            setHintTextColor(ContextCompat.getColor(context, R.color.outline_obsidian))
-            setPadding(48, 32, 48, 32)
-        }
+        val list = rec.getAttachments().toMutableList().apply { add(attachment) }
+        rec.attachmentsJson = Attachment.listToJson(list)
+        repository.updateAttachments(rec.id, rec.attachmentsJson)
+        loadRecordingData()
+        Toast.makeText(this, "Adjunto añadido: ${attachment.fileName}", Toast.LENGTH_SHORT).show()
+    }
 
-        AlertDialog.Builder(this)
-            .setTitle("Editar Título")
-            .setView(input)
-            .setPositiveButton("Guardar") { _, _ ->
-                val newTitle = input.text.toString().trim()
-                rec.title = newTitle
-                repository.updateRecording(rec)
-                loadRecordingData()
-            }
-            .setNegativeButton("Cancelar", null)
-            .show()
+    private fun removeAttachment(attachment: Attachment) {
+        val rec = recording ?: return
+        val list = rec.getAttachments().toMutableList().apply { removeAll { it.id == attachment.id } }
+        rec.attachmentsJson = Attachment.listToJson(list)
+        repository.updateAttachments(rec.id, rec.attachmentsJson)
+        loadRecordingData()
     }
 
     private fun startAiProcessing() {
-        layProcessingBanner.visibility = View.VISIBLE
-        tvProcessingStatus.text = "Analizando con IA..."
-
+        processingStage = "Analizando con IA..."
         aiProcessor.processFullMeeting(
             recordingId = recordingId,
-            onProgress = { stage ->
-                runOnUiThread { tvProcessingStatus.text = stage }
-            },
+            onProgress = { stage -> runOnUiThread { processingStage = stage } },
             callback = { result ->
                 runOnUiThread {
-                    layProcessingBanner.visibility = View.GONE
+                    processingStage = null
                     val updated = result.getOrNull()
                     if (updated != null) {
                         recording = updated
-                        loadRecordingData()
-                        Toast.makeText(this, "Análisis de Grabación completado con IA", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(this, "Análisis de grabación completado", Toast.LENGTH_SHORT).show()
                     } else {
-                        val err = result.exceptionOrNull()?.message ?: "Error desconocido"
-                        Toast.makeText(this, "Error en el análisis de IA: $err", Toast.LENGTH_LONG).show()
+                        Toast.makeText(this, "Error: ${result.exceptionOrNull()?.message ?: "desconocido"}", Toast.LENGTH_LONG).show()
                     }
                 }
             }
         )
+    }
+
+    private fun sendQaQuestion() {
+        val q = qaQuestion.trim()
+        val rec = recording ?: return
+        if (q.isBlank()) return
+        qaQuestion = ""
+        qaMessages.add(DetailQaMessage(isUser = true, text = q))
+        qaSending = true
+        aiProcessor.askQuestionAboutRecording(rec, q) { res ->
+            runOnUiThread {
+                qaSending = false
+                qaMessages.add(
+                    DetailQaMessage(
+                        isUser = false,
+                        text = res.getOrNull() ?: "No se pudo obtener respuesta. Verifica tu proveedor de IA."
+                    )
+                )
+            }
+        }
     }
 
     private fun sendToGlasses() {
@@ -406,7 +405,6 @@ class RecordingDetailActivity : AppCompatActivity(), AudioPlayerManager.Listener
             Toast.makeText(this, "No hay contenido para enviar", Toast.LENGTH_SHORT).show()
             return
         }
-
         val title = rec.title.ifBlank { "Reunión Myvu" }
         val fullPrompterText = buildString {
             if (rec.summary.isNotBlank()) {
@@ -417,13 +415,12 @@ class RecordingDetailActivity : AppCompatActivity(), AudioPlayerManager.Listener
             if (rec.actionItems.isNotBlank() && rec.actionItems != "[]") {
                 appendLine("=== COMPROMISOS / TAREAS ===")
                 try {
-                    val arr = org.json.JSONArray(rec.actionItems)
+                    val arr = JSONArray(rec.actionItems)
                     for (i in 0 until arr.length()) {
                         val obj = arr.getJSONObject(i)
-                        val task = obj.optString("task")
+                        append("• ${obj.optString("task").ifBlank { obj.optString("text") }}")
                         val owner = obj.optString("owner")
                         val deadline = obj.optString("deadline")
-                        append("• $task")
                         if (owner.isNotBlank()) append(" ($owner)")
                         if (deadline.isNotBlank()) append(" [$deadline]")
                         appendLine()
@@ -433,171 +430,263 @@ class RecordingDetailActivity : AppCompatActivity(), AudioPlayerManager.Listener
                 }
                 appendLine()
             }
-            if (rec.diarizedTranscript.isNotBlank()) {
-                appendLine("=== DIÁLOGOS ===")
-                try {
-                    val arr = org.json.JSONArray(rec.diarizedTranscript)
-                    for (i in 0 until arr.length()) {
-                        val obj = arr.getJSONObject(i)
-                        appendLine("${obj.optString("speaker")}: ${obj.optString("text")}")
-                    }
-                } catch (_: Exception) {
-                    appendLine(rec.rawTranscript)
-                }
-            } else if (rec.rawTranscript.isNotBlank()) {
+            if (rec.rawTranscript.isNotBlank()) {
                 appendLine("=== TRANSCRIPCIÓN ===")
                 appendLine(rec.rawTranscript)
             }
         }.trim()
 
         try {
-            val conn = com.myvu.client.service.MyvuService.activeConnection()
+            val conn = MyvuService.activeConnection()
             if (conn != null) {
                 conn.openTeleprompter(fullPrompterText, title)
-                Toast.makeText(this, "👓 Proyectando resumen en Teleprompter de las gafas", Toast.LENGTH_SHORT).show()
+                Toast.makeText(this, "Proyectando en las gafas (Teleprompter)", Toast.LENGTH_SHORT).show()
             } else {
-                com.myvu.client.app.AppLayer.sendNotification(
-                    title = "Grabación: $title",
-                    body = summary
-                )
+                AppLayer.sendNotification(title = "Grabación: $title", body = summary)
                 Toast.makeText(this, "Notificación enviada a las gafas Myvu", Toast.LENGTH_SHORT).show()
             }
         } catch (e: Exception) {
             LogBus.error("RecordingDetailActivity: Failed to send to glasses", e)
-            Toast.makeText(this, "Error enviando a las gafas. ${e.userMessage("RecordingDetailActivity")}", Toast.LENGTH_SHORT).show()
+            Toast.makeText(this, e.userMessage("RecordingDetailActivity"), Toast.LENGTH_SHORT).show()
         }
     }
 
     private fun shareContent() {
         val rec = recording ?: return
         val shareText = buildString {
-            appendLine("🎙️ ${rec.title.ifBlank { "Grabación de Audio" }}")
-            appendLine("📅 ${rec.formattedDate()} • ${rec.formattedDuration()}")
+            appendLine(rec.title.ifBlank { "Grabación de audio" })
+            appendLine("${rec.formattedDate()} • ${rec.formattedDuration()}")
             appendLine("-------------------")
             if (rec.summary.isNotBlank()) {
-                appendLine("✨ Resumen:")
+                appendLine("Resumen:")
                 appendLine(rec.summary)
                 appendLine()
             }
             if (rec.rawTranscript.isNotBlank()) {
-                appendLine("📝 Transcripción:")
+                appendLine("Transcripción:")
                 appendLine(rec.rawTranscript)
             }
         }
-
-        val sendIntent = Intent().apply {
-            action = Intent.ACTION_SEND
-            putExtra(Intent.EXTRA_TEXT, shareText)
+        startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).apply {
             type = "text/plain"
-        }
-        startActivity(Intent.createChooser(sendIntent, "Compartir con..."))
+            putExtra(Intent.EXTRA_TEXT, shareText)
+        }, "Compartir con..."))
     }
 
-    private fun confirmDelete() {
-        AlertDialog.Builder(this)
-            .setTitle("Eliminar Grabación")
-            .setMessage("¿Estás seguro de que deseas eliminar esta grabación y sus datos de audio? Esta acción no se puede deshacer.")
-            .setPositiveButton("Eliminar") { _, _ ->
-                playerManager.stop()
-                repository.deleteRecording(recordingId)
-                Toast.makeText(this, "Grabación eliminada", Toast.LENGTH_SHORT).show()
-                finish()
-            }
-            .setNegativeButton("Cancelar", null)
-            .show()
-    }
-
-    private fun setupTabs() {
-        tabsDetail.addOnTabSelectedListener(object : TabLayout.OnTabSelectedListener {
-            override fun onTabSelected(tab: TabLayout.Tab?) {
-                when (tab?.position) {
-                    0 -> showTabView(viewTabTranscript)
-                    1 -> showTabView(viewTabSummary)
-                    2 -> showTabView(viewTabTasks)
-                    3 -> showTabView(viewTabMindmap)
-                    4 -> showTabView(viewTabQa)
-                }
-            }
-            override fun onTabUnselected(tab: TabLayout.Tab?) {}
-            override fun onTabReselected(tab: TabLayout.Tab?) {}
-        })
-    }
-
-    private fun showTabView(targetView: View) {
-        viewTabTranscript.visibility = if (targetView == viewTabTranscript) View.VISIBLE else View.GONE
-        viewTabSummary.visibility = if (targetView == viewTabSummary) View.VISIBLE else View.GONE
-        viewTabTasks.visibility = if (targetView == viewTabTasks) View.VISIBLE else View.GONE
-        viewTabMindmap.visibility = if (targetView == viewTabMindmap) View.VISIBLE else View.GONE
-        viewTabQa.visibility = if (targetView == viewTabQa) View.VISIBLE else View.GONE
-    }
-
-    // AudioPlayerManager.Listener callbacks
     override fun onPlaybackStarted(path: String, durationMs: Int) {
-        runOnUiThread {
-            btnMainPlayPause.setIconResource(R.drawable.ic_pause)
-            playerSeekBar.max = durationMs
-            tvTotalDuration.text = formatMs(durationMs)
-        }
+        runOnUiThread { isPlaying = true; totalMs = durationMs }
     }
-
-    override fun onPlaybackProgress(currentMs: Int, durationMs: Int) {
-        runOnUiThread {
-            playerSeekBar.progress = currentMs
-            tvCurrentPosition.text = formatMs(currentMs)
-        }
+    override fun onPlaybackProgress(curMs: Int, durMs: Int) {
+        runOnUiThread { currentMs = curMs; if (durMs > 0) totalMs = durMs }
     }
-
-    override fun onPlaybackPaused() {
-        runOnUiThread {
-            btnMainPlayPause.setIconResource(R.drawable.ic_play_arrow)
-        }
-    }
-
-    override fun onPlaybackResumed() {
-        runOnUiThread {
-            btnMainPlayPause.setIconResource(R.drawable.ic_pause)
-        }
-    }
-
-    override fun onPlaybackStopped() {
-        runOnUiThread {
-            btnMainPlayPause.setIconResource(R.drawable.ic_play_arrow)
-            playerSeekBar.progress = 0
-            tvCurrentPosition.text = "00:00"
-        }
-    }
-
-    override fun onPlaybackCompleted() {
-        runOnUiThread {
-            btnMainPlayPause.setIconResource(R.drawable.ic_play_arrow)
-            playerSeekBar.progress = 0
-            tvCurrentPosition.text = "00:00"
-        }
-    }
-
+    override fun onPlaybackPaused() { runOnUiThread { isPlaying = false } }
+    override fun onPlaybackResumed() { runOnUiThread { isPlaying = true } }
+    override fun onPlaybackStopped() { runOnUiThread { isPlaying = false; currentMs = 0 } }
+    override fun onPlaybackCompleted() { runOnUiThread { isPlaying = false; currentMs = 0 } }
     override fun onPlaybackError(message: String) {
-        runOnUiThread {
-            btnMainPlayPause.setIconResource(R.drawable.ic_play_arrow)
-            Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
-        }
+        runOnUiThread { isPlaying = false; Toast.makeText(this, message, Toast.LENGTH_SHORT).show() }
     }
 
     private fun formatMs(ms: Int): String {
-        val totalSec = ms / 1000
-        val min = totalSec / 60
-        val sec = totalSec % 60
-        return String.format("%02d:%02d", min, sec)
+        val totalSec = ms.coerceAtLeast(0) / 1000
+        return String.format(Locale.US, "%02d:%02d", totalSec / 60, totalSec % 60)
     }
 
     override fun onDestroy() {
         super.onDestroy()
         playerManager.stop()
-        mindMapController.destroy()
         if (::aiProcessor.isInitialized) aiProcessor.release()
     }
 
     companion object {
         const val EXTRA_RECORDING_ID = "EXTRA_RECORDING_ID"
         const val EXTRA_AUTO_PROCESS = "EXTRA_AUTO_PROCESS"
+    }
+}
+
+@Composable
+private fun RecordingDetailScreen(
+    title: String,
+    subtitle: String,
+    dateLabel: String,
+    tags: String,
+    transcriptText: String,
+    summaryText: String,
+    actionItemsJson: String,
+    mindmapData: String,
+    attachments: List<Attachment>,
+    selectedTab: Int,
+    processingStage: String?,
+    isPlaying: Boolean,
+    currentMs: Int,
+    totalMs: Int,
+    currentLabel: String,
+    totalLabel: String,
+    speedLabel: String,
+    qaMessages: List<DetailQaMessage>,
+    qaQuestion: String,
+    qaSending: Boolean,
+    onBack: () -> Unit,
+    onTabSelect: (Int) -> Unit,
+    onEditTitle: () -> Unit,
+    onAnalyzeAi: () -> Unit,
+    onSendToGlasses: () -> Unit,
+    onShare: () -> Unit,
+    onDelete: () -> Unit,
+    onTogglePlay: () -> Unit,
+    onRewind5s: () -> Unit,
+    onForward5s: () -> Unit,
+    onSeek: (Int) -> Unit,
+    onCycleSpeed: () -> Unit,
+    onTakePhoto: () -> Unit,
+    onPickFile: () -> Unit,
+    onRemoveAttachment: (Attachment) -> Unit,
+    onAskAboutAttachment: (String) -> Unit,
+    onTasksJsonChanged: (String) -> Unit,
+    onQaQuestionChange: (String) -> Unit,
+    onSendQa: () -> Unit
+) {
+    Scaffold(
+        topBar = {
+            MyvuTopBar(
+                title = title,
+                subtitle = subtitle,
+                onBack = onBack,
+                actions = {
+                    IconButton(onClick = onAnalyzeAi) { Icon(Icons.Filled.Refresh, contentDescription = "Analizar con IA") }
+                    IconButton(onClick = onSendToGlasses) { Icon(painterResource(R.drawable.ic_glasses), contentDescription = "Enviar a gafas") }
+                    IconButton(onClick = onShare) { Icon(Icons.Filled.Share, contentDescription = "Compartir") }
+                    IconButton(onClick = onDelete) {
+                        Icon(Icons.Filled.Delete, contentDescription = "Eliminar", tint = MaterialTheme.colorScheme.error)
+                    }
+                }
+            )
+        }
+    ) { padding ->
+        Column(
+            modifier = Modifier.fillMaxSize().padding(padding),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Column(Modifier.padding(horizontal = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text(dateLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        if (tags.isNotBlank()) {
+                            StatusPill(label = tags, dotColor = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 4.dp))
+                        }
+                    }
+                    IconButton(onClick = onEditTitle) { Icon(Icons.Filled.Edit, contentDescription = "Editar título") }
+                }
+
+                // Tarjeta de reproductor de audio
+                Card(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                ) {
+                    Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        val maxRange = totalMs.coerceAtLeast(1).toFloat()
+                        Slider(
+                            value = currentMs.coerceIn(0, totalMs.coerceAtLeast(1)).toFloat(),
+                            onValueChange = { onSeek(it.toInt()) },
+                            valueRange = 0f..maxRange,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(currentLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(onClick = onRewind5s) {
+                                    Icon(painterResource(R.drawable.ic_rewind_5), contentDescription = "Retroceder 5s", modifier = Modifier.size(22.dp))
+                                }
+                                FilledIconButton(onClick = onTogglePlay) {
+                                    if (isPlaying) {
+                                        Icon(painterResource(R.drawable.ic_pause), contentDescription = "Pausar", modifier = Modifier.size(22.dp))
+                                    } else {
+                                        Icon(Icons.Filled.PlayArrow, contentDescription = "Reproducir")
+                                    }
+                                }
+                                IconButton(onClick = onForward5s) {
+                                    Icon(painterResource(R.drawable.ic_forward_5), contentDescription = "Avanzar 5s", modifier = Modifier.size(22.dp))
+                                }
+                                OutlinedButton(onClick = onCycleSpeed) { Text(speedLabel) }
+                            }
+                            Text(totalLabel, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        }
+                    }
+                }
+
+                processingStage?.let { ProgressBanner(it) }
+            }
+
+            ScrollableTabRow(selectedTabIndex = selectedTab, edgePadding = 12.dp) {
+                listOf("Transcripción", "Resumen", "Tareas", "Mapa mental", "Preguntar IA").forEachIndexed { idx, label ->
+                    Tab(selected = selectedTab == idx, onClick = { onTabSelect(idx) }, text = { Text(label) })
+                }
+            }
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                when (selectedTab) {
+                    0 -> {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        ) {
+                            Text(transcriptText, style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(14.dp))
+                        }
+                        AttachmentsSection(
+                            attachments = attachments,
+                            onTakePhoto = onTakePhoto,
+                            onPickFile = onPickFile,
+                            onRemove = onRemoveAttachment,
+                            onAskAbout = onAskAboutAttachment
+                        )
+                    }
+                    1 -> {
+                        Card(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
+                        ) {
+                            Text(
+                                text = summaryText.ifBlank { "Aún no se ha generado un resumen. Toca analizar para procesarlo con IA." },
+                                style = MaterialTheme.typography.bodyLarge,
+                                modifier = Modifier.padding(14.dp)
+                            )
+                        }
+                    }
+                    2 -> {
+                        TaskChecklistSection(
+                            actionItemsJson = actionItemsJson,
+                            defaultCategory = "Grabaciones",
+                            onTasksJsonChanged = onTasksJsonChanged
+                        )
+                    }
+                    3 -> {
+                        MindMapSection(title = title, mindmapData = mindmapData)
+                    }
+                    4 -> {
+                        AiQaChatSection(
+                            messages = qaMessages.toList(),
+                            questionText = qaQuestion,
+                            isSending = qaSending,
+                            onQuestionChange = onQaQuestionChange,
+                            onSend = onSendQa
+                        )
+                    }
+                }
+            }
+        }
     }
 }

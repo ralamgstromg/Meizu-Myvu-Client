@@ -34,8 +34,75 @@ Este archivo almacena la memoria viva del proyecto, decisiones técnicas, contex
 | **Servicio Central** | `com.myvu.client.service.MyvuService` | Foreground Service persistente. Maneja ciclo de vida del enlace, reenvío de notificaciones y dispatching. |
 | **Habilidades (Skills)** | `com.myvu.client.skills` | Motor modular de skills (`SkillManager`, `BaseSkillHandler`) con 30 manifiestos en `assets/skills/built-in/`. |
 | **Persistencia** | `com.myvu.client.database` / `data` | Base de datos Room (`AppDatabase`, `NoteRepository`, `ReminderRepository`). |
-| **Inteligencia Artificial** | `com.myvu.client.ai` | Inferencia privada/local mediante `LocalAiClient` (LiteLLM/OpenAI compatible), streaming Gemini Live y cliente en la nube `GeminiClient`. |
-| **Interfaz de Usuario** | `com.myvu.client.ui` | Vistas Material 3 & Apple Cupertino HIG (`ConnectActivity`, `ActivityLogActivity`, `NotesActivity`, `ChatActivity`, `GlassesSettingsActivity`, `HeadphoneSettingsActivity`, `SettingsActivity`). |
+| **Inteligencia Artificial** | `com.myvu.client.ai` / `ai.pipeline` | Inferencia multi-proveedor (`OpenAiClient`, `ClaudeClient`, `GeminiClient`), tool calling (`AgenticToolExecutor`) y pipeline de micro-tareas (`SmallModelTaskPipeline`, `TextChunker`, `AudioChunker`, `TranscriptMerger`). |
+| **Interfaz de Usuario** | `com.myvu.client.ui` | Interfaz 100% Jetpack Compose + `MyvuTheme` / `MyvuComponents` (`HomeActivity`, `ChatActivity`, `NotesActivity`, `NoteDetailActivity`, `VoiceRecorderActivity`, `RecordingDetailActivity`, `TrackpadActivity`, `GoogleOAuthActivity`, `DevicesActivity`, `ConnectActivity`, `ActivityLogActivity`, `SettingsActivity`). |
+
+### [2026-11-25] — Unificación UI 100% Compose, Logs/Dispositivos Pro y Pipeline IA de Micro-Tareas
+- **Requerimiento del Usuario**:
+  - Optimizar y simplificar por completo la UI unificando el diseño en toda la app, eliminando opciones sin uso/duplicadas y mejorando gestión de logs, conexión de dispositivos y capacidades de agente proactivo.
+  - Desglosar operaciones de IA pesadas (transcripción STT, TTS, resúmenes, traducción, notas/reuniones, recordatorios y agenda) en pequeñas micro-tareas con unificación final para que modelos pequeños/locales generen respuestas confiables.
+- **Decisiones y Cambios Aplicados**:
+  1. **Design System y Navegación Unificada**:
+     - Creado `ui/components/MyvuComponents.kt` (`MyvuTopBar`, `MyvuSearchField`, `StatusPill`, `SeverityBadge`, `ActionBanner`, `ProgressBanner`, `EmptyStateCard`, `QuickActionButton`) y ampliado `MyvuTheme` con tokens semánticos Light/Dark (`LocalMyvuColors`) y `ConfirmDialog(..., destructive = Boolean)`.
+     - `HomeActivity`: reemplazados emojis crudos de la barra inferior por iconos vectoriales; `SettingsActivity.leave()` redirige a `HomeActivity` si `isTaskRoot`.
+     - Eliminados duplicados y clutter de prueba en `GlassPanelContent`, `MoreScreen` y `SettingsPages`.
+  2. **Migración Completa de las 8 Pantallas XML Restantes a Jetpack Compose**:
+     - Migradas: `TrackpadActivity`, `GoogleOAuthActivity`, `VoiceRecorderActivity` (+ `LiveRecorderModalSheet`), `ChatActivity`, `NotesActivity`, `NoteDetailActivity`, `RecordingDetailActivity`, junto con componentes compartidos en `ui/common/DetailComposePanels.kt` (`AttachmentsSection`, `TaskChecklistSection`, `MindMapSection`, `AiQaChatSection`).
+     - Eliminados `EdgeToEdgeHelper.kt`, 9 clases/adaptadores de vista legados (`LiveRecordingBottomSheet`, `TrackpadView`, `VoiceRecordingAdapter`, `WaveformVisualizerView`, `ChatSidebarBottomSheet`, `AiChatController`, `AttachmentUiController`, `MindMapController`, `TaskChecklistController`) y 21 XML en `res/layout/` y `res/menu/`.
+  3. **Logs Pro y Dispositivos Pro**:
+     - `LogFilter` / `ActivityLogViewModel` / `ActivityLogActivity`: filtros ortogonales de Fuente × Nivel con contadores en vivo, indicador En Vivo / Pausado, copia de trazas y de resultados filtrados, y banner visor para crashes de `CrashReporter`.
+     - `DevicesContent`: tarjeta Hero del dispositivo principal/activo con estado en vivo, batería, acciones contextuales y menú limpio.
+  4. **Arquitectura IA por Micro-Tareas (`ai/pipeline/`) y Agente Proactivo**:
+     - `TextChunker.kt`: división consciente de párrafos y oraciones con solapamiento configurable.
+     - `SmallModelTaskPipeline.kt`: pipeline Map -> Tree-Reduce -> Unify + diarización opcional + mapa mental + etiquetas + deduplicación determinista, integrado en `NoteAiProcessor` y `MeetingAiProcessor`.
+     - `AudioChunker.kt` & `TranscriptMerger.kt`: fragmentación de audio por silencio/energía y fusión sin duplicados en `OpenAiTranscriptionClient` / `WhisperLocalClient` (respetando `Prefs.userLocale` e `ignoreSsl`).
+     - `HttpTtsClient` / `TtsPlayer` y `TextToSpeechHelper`: reproducción TTS fragmentada (`<= 360` / `<= 240` chars) con prefetch y audio ducking unificado.
+     - `TranslationSession` & `SmartTranslateHudHandler`: traducción en micro-lotes (`<= 450` chars) antes de paginar en `HudMessageQueue`.
+     - `AgenticToolExecutor` (poda enfocada + limpieza JSON), `ReminderTimeParser` (`ParsedReminderTime` con soporte 12h/24h/relativo/`pasado mañana` y aviso de fallback), `SmartAgendaPlannerHandler` (cálculo real de huecos libres y conflictos desde `CalendarContract`), `ScheduleRoutineHandler` y `ContextualHudEngine` + `TodayScreen` (tarjetas proactivas de próximas reuniones, recordatorios vencidos y resumen diario sin activar radio si no hay dispositivos).
+- **Correcciones Posteriores al Primer Build/Lint**:
+  - `ConfirmDialog`: añadido soporte `destructive = true` y corregido parámetro `text =` en 4 call sites Compose (`NoteDetailActivity`, `RecordingDetailActivity`, `VoiceRecorderActivity`, `DetailComposePanels`).
+  - `SmallModelTaskPipeline`, `MeetingAiProcessor` y `NoteAiProcessor`: reemplazado `client.provider.id` inexistente en interfaz `AiClient` por `client::class.simpleName` y cambiada visibilidad `internal data class MappedChunk`.
+  - `NoteDetailActivity`: añadido `import androidx.compose.runtime.remember`.
+  - `ChatActivity`: corregido error Lint `NonObservableLocale` usando `LocalLocale.current.platformLocale`.
+- **Verificación**:
+  - `./gradlew lintDebug`: **BUILD SUCCESSFUL** (`0` errores nuevos).
+  - `./build.sh both --test`: **BUILD SUCCESSFUL** — `85` suites, `496` tests (`0` fallos, `0` errores, `0` omitidos); APKs `dist/myvu-0.3-debug.apk` y `dist/myvu-0.3-release-unsigned.apk` + `dist/SHA256SUMS` verificados con `zipalign -c -P 16 4` (16 KB OK).
+  - `trivy fs --scanners vuln,secret,misconfig .`: `0` secretos detectados.
+
+### [2026-11-25] — Estabilidad BLE/HUD (Desconexiones Aleatorias) y Optimización de Consumo Cero sin Dispositivos
+- **Requerimiento del Usuario**:
+  - Diagnosticar y corregir desconexiones aleatorias Bluetooth enfocadas principalmente en las gafas **MYVU HUD**.
+  - Minimizar el consumo de batería y recursos tanto en el teléfono como en los dispositivos Bluetooth conectados.
+  - Garantizar consumo mínimo cercano a cero cuando **NO existan dispositivos conectados** al móvil.
+- **Diagnóstico de Causas Raíz**:
+  1. **Contención de radio al conectar**: `ConnectionManager.onReady()` iniciaba `connectAudioProfiles()` (BR/EDR HFP/A2DP paging) en paralelo al intercambio ECDH BLE y al `initBurst`.
+  2. **Caída prematura a `LOW_POWER` y RFCOMM forzado**: `onSessionReady(null)` bajaba inmediatamente a `CONNECTION_PRIORITY_LOW_POWER` en mitad de `applyDefaults()` y forzaba `supervisor?.wake(force = true)` aunque ninguna función relay estuviera activa.
+  3. **Fallos GATT silenciosos / enlace zombi**: `GattQueue` no notificaba fallos ni agotamiento de reintentos a `BleTransport`; si fallaba `enableNotifications` en `0x2022`, `pendingSubscriptions` nunca llegaba a `0` y `BleHeartbeat` no arrancaba, provocando desconexión por watchdog de las gafas; además `close()` no marcaba `disconnectReported = true` al inicio.
+  4. **Polling agresivo y falsos estados**: Tras `MAX_FAST_RECONNECT_ATTEMPTS`, seguía existiendo sondeo activo `SLOW_RECONNECT_MS` pese a tener `PassiveBleScanReceiver`; `BluetoothDeviceManager` no escuchaba `BluetoothAdapter.ACTION_STATE_CHANGED`, ejecutaba `markOthersDisconnected` en `ACTION_ACL_CONNECTED` pasivos y marcaba las gafas desconectadas ante `ACTION_ACL_DISCONNECTED` clásico mientras BLE seguía `READY`.
+  5. **Fugas de recursos con 0 dispositivos conectados**: `MyApp.onCreate()` inicializaba `HealthService` (sensor hardware continuo) y `ContextualHudWorker`; `MyvuService.onCreate()` inicializaba `TextToSpeechHelper` en frío y dejaba `MediaSession.isActive = true`; `teardown()` retenía `audioProfiles` y `ContextualHudWorker`; `ServiceWatchdogReceiver` despertaba cada 15 minutos incluso con Bluetooth apagado.
+- **Implementación y Solución**:
+  1. **Capa BLE (`GattQueue.kt`, `BleHeartbeat.kt`, `BleTransport.kt`)**:
+     - `GattQueue`: añadido callback `onOpFailed`, `MAX_RETRIES = 8`, `RETRY_DELAY_MS = 60L`, reset de `retries` en `clear()`.
+     - `BleHeartbeat`: añadido guardia `isLinkActive` en `tick` y reset de `count = 0` en `stop()`.
+     - `BleTransport`: `disconnectReported = true` y `heartbeat?.stop()` al inicio de `close()`; `handleGattOpFailed` falla limpio en errores de suscripción/descubrimiento o tras `MAX_CONSECUTIVE_WRITE_FAILURES = 4`; reintento ante `133` y `147` en conexión inicial (`!isReady`); caché `lastRequestedPriority`.
+  2. **Orquestación de Conexión y Adaptador (`ConnectionManager.kt`, `BluetoothDeviceManager.kt`)**:
+     - Conexión clásica HFP/A2DP diferida mediante `audioConnectRunnable` (`AUDIO_CONNECT_DELAY_MS = 1200L`) tras `onSessionReady()`.
+     - `onSessionReady(null)` usa `selectInitialSessionPriority(highPerfActive)` (`BALANCED`) y programa transición a `LOW_POWER` tras `BLE_IDLE_SETTLE_MS = 6000L` (`bleIdleSettleRunnable`), y pasa `shouldForceRelayOnSessionReady(isRelayFeatureActive)` a `supervisor?.wake(...)`.
+     - `scheduleReconnect()` suspende el sondeo activo si `passiveScanRegistered == true` (`!shouldScheduleSlowPoll(passiveScanRegistered)`), dejando fallback `SLOW_RECONNECT_MS = 1800000L` (30m) solo si falta scan pasivo.
+     - Reacción a `BluetoothAdapter.ACTION_STATE_CHANGED` (`onBluetoothAdapterOff` / `onBluetoothAdapterOn`), eliminación de `markOthersDisconnected` en ACL pasivo, y `shouldIgnoreClassicAclDisconnect` para proteger sesiones BLE `READY`.
+     - `teardown()` limpia `batteryQueryTask`, `bleIdleSettleRunnable`, `audioConnectRunnable`, cancela `ContextualHudWorker`, cierra `audioProfiles` y sincroniza `setGlassesConnected(targetMac, false)`.
+  3. **Consumo Cero sin Dispositivos (`HealthService.kt`, `ContextualHudWorker.kt`, `MyApp.kt`, `MyvuService.kt`, `ServiceWatchdogReceiver.kt`, `TotalDisconnectHelper.kt`)**:
+     - `HealthService`: eliminado registro en `init {}`; añadido `syncWithConnectedDevices(context, hasConnectedDevice)` (no instancia sin conexión).
+     - `ContextualHudWorker`: `sync()` solo agenda si `proactiveHudEnabled` y gafas en `ConnectionState.READY`; añadido `cancel()`.
+     - `MyApp`: eliminada inicialización en frío de `HealthService` y `ContextualHudWorker`.
+     - `MyvuService`: eliminada inicialización en frío de TTS; `MediaSession.isActive = false` hasta tener dispositivo conectado/en conexión; `applyIdleResourceState` / `syncIdleResources` apagan `MediaSession` y `TextToSpeechHelper.shutdown()` al volver a 0 dispositivos; notificación `"En espera pasiva (bajo consumo)"` durante `isWaitingPassiveScan()`.
+     - `ServiceWatchdogReceiver`: intervalo ampliado de `15L` a `60L` minutos con guardia `isBluetoothEnabled()`.
+     - `TotalDisconnectHelper`: añade `ContextualHudWorker.cancel()`, `TextToSpeechHelper.shutdown()` y `HealthService.syncWithConnectedDevices(context, false)`.
+- **Pruebas y Verificación**:
+  - Pruebas nuevas/actualizadas en `ConnectionManagerTest.kt` (+3), `BluetoothDeviceManagerTest.kt` (+1), `BleHeartbeatTest.kt` (+1) e `IdleResourceOptimizationTest.kt` (3 pruebas Robolectric nuevas).
+  - `./build.sh both --test`: **BUILD SUCCESSFUL** — `79` suites, `478` tests (`0` fallos, `0` errores, `0` omitidos); APKs `dist/myvu-0.3-debug.apk` y `dist/myvu-0.3-release-unsigned.apk` + `dist/SHA256SUMS` verificados con `zipalign -c -P 16 4` (16 KB OK).
+  - `./gradlew lintDebug`: **BUILD SUCCESSFUL** (`0` errores nuevos).
+  - `trivy fs --scanners vuln,secret,misconfig`: `0` secretos detectados.
 
 ### [2026-09-12] — Eliminación del Bucle Ping-Pong RFCOMM y Optimización Crítica de Batería (Gafas y Teléfono)
 - **Requerimiento del Usuario**:
@@ -2497,7 +2564,7 @@ Plan aprobado: `docs/superpowers/plans/2026-10-17-battery-devices-notification-d
 - UI: Ajustes y Asistente de IA en Compose.
 
 ### Pendiente / no hecho:
-- Pantallas de Gafas/Audífonos/Dispositivos y el resto de `SettingsActivity` siguen en XML (no se unificaron).
+- Migración Compose completada en commits posteriores (`13d1e75`..`6b52cb9`): Gafas/Audífonos (`ui/device/`), Dispositivos/Panel (`ui/devices/`, `ui/panel/`), Ajustes 6 sub-páginas (`ui/settings/`), Registro de Actividad (`ui/log/`), Apps/Permisos (`ui/notifapps/`, `ui/permissions/`) y Home 4 pestañas (`ui/home/` sin Fragments ni ViewBinding). Permanecen en Views/XML `ChatActivity`, `NotesActivity`, `NoteDetailActivity`, `VoiceRecorderActivity`, `RecordingDetailActivity`, `TrackpadActivity`.
 - Sin tipo FGS `microphone` (la voz de gafas llega por BLE, no por `AudioRecord`; la grabación de reuniones se inicia en primer plano). Verificar en dispositivo con Android 15/16.
 - Sin `requestConnectionPriority` ni multi-dispositivo simultáneo en `ConnectionManager` (requiere pruebas con hardware).
 - Traducción en vivo: `TranslationSession` sigue sin usarse; la traducción existente es la skill `SmartTranslateHudHandler`. Resumen de reuniones sin cambios.
@@ -2506,3 +2573,53 @@ Plan aprobado: `docs/superpowers/plans/2026-10-17-battery-devices-notification-d
 ### Verificación:
 - `./gradlew testDebugUnitTest`, `lintDebug` (sin problemas nuevos), `./build.sh both` y `trivy fs` (0 hallazgos) pasan. Sin pruebas en dispositivo.
 
+## 60. [2026-11-25] — [BOOTSTRAP] Inicialización CodeGraph, Memoria/Grafos y Línea Base SecOps
+
+### Acciones ejecutadas:
+- **CodeGraph**: Inicializado desde cero (`rtk codegraph init -y .` + `rtk codegraph sync`) → 375 archivos, 9.307 nodos, 19.809 aristas.
+- **Codebase Memory (`codebase-memory-mcp`)**: Re-indexado completo (`19.649` nodos, `47.227` aristas; 368 archivos Kotlin, 6 HTML, 2 Bash, 1 TOML) y creado ADR maestro (`manage_adr`) con arquitectura, stack, contratos BLE/SPP/IA y línea base de seguridad.
+- **Graphify**: Corregida ruta raíz en `graphify-out/.graphify_root` (`/home/rcastro/Proyectos/negex/Meizu-Myvu-Client`) y actualizado grafo incremental (AST sobre 183 archivos Kotlin modificados/nuevos + docs actualizados).
+- **Documentación sincronizada**: Corregidos enlaces en `README.md` raíz, actualizadas versiones/UI Compose en `android-kotlin/README.md`, `android-kotlin/docs/ARCHITECTURE.md` (§0 y §15) y `android-kotlin/docs/PROJECT_MEMORY.md`.
+
+### Línea base de seguridad (`[SECOPS]`):
+- **Trivy (`v0.76.0`)** `rtk trivy fs --scanners vuln,secret,misconfig .`:
+  - **Secretos**: `0` secretos detectados.
+  - **Vulnerabilidades / Misconfig**: `0` archivos de lockfile soportados por Trivy (Gradle KTS sin `gradle.lockfile`; dependencias verificadas vía `gradle/libs.versions.toml`).
+- **Controles revisados**: `network_security_config.xml` restringe `<certificates src="user"/>` a `<debug-overrides>`; `<base-config cleartextTrafficPermitted="true">` activo para endpoints IA en LAN privada (candidato a acotar por rango privado en futura iteración); `LogBus` redacta secretos/emails siempre y MAC en release; `SensitiveActionGate` exige confirmación; `BootReceiver` no exportado; R8 activo en `release`.
+
+## 61. [2026-11-25] — Cierre Completo de Modernización (Android 15/16, BLE, Errores UI, Tool Calling, TLS Estricto, Traducción HUD, 16KB Zipalign)
+
+### Cambios aplicados:
+- **Android 15/16 & FGS (`AndroidManifest.xml`, `MyvuService`, `ServiceWatchdogReceiver`, `ServiceKeepAliveHelper`, `GoogleOAuthActivity`, `MeetingAudioRecorder`)**:
+  - `MyvuService` declara `foregroundServiceType="connectedDevice|microphone"` + permiso `FOREGROUND_SERVICE_MICROPHONE`, gestiona `onTimeout()` y `ForegroundServiceStartNotAllowedException`, y distingue inicios manuales (`EXTRA_USER_INITIATED`) sin forzar `autoReconnectEnabled`.
+  - `ServiceWatchdogReceiver` migrado de `AlarmManager.set()` a `WorkManager` (`PeriodicWorkRequest` de 15 min) verificando `autoReconnectEnabled` y que no haya sesión activa antes de relanzar.
+  - Eliminados `WRITE_SECURE_SETTINGS` y `USE_EXACT_ALARM` del manifiesto (`BLUETOOTH`/`BLUETOOTH_ADMIN` acotados a `maxSdkVersion="30"`, `BLUETOOTH_SCAN` con `neverForLocation`). `GoogleOAuthActivity` con edge-to-edge y `enableOnBackInvokedCallback=true`.
+- **BLE & Multi-dispositivo (`GlassesScanner`, `BleTransport`, `ConnectionManager`, `PassiveBleScanReceiver`, `BluetoothDeviceManager`, `DevicesViewModel`)**:
+  - `GlassesScanner` aplica `ScanFilter` por MAC / UUIDs (`0x0bd3`, `0x0bd1`) con `selectScanMode(pairing)` (`LOW_POWER` por defecto, `LOW_LATENCY` solo en emparejado inicial) y fallback acotado sin filtro.
+  - `PassiveBleScanReceiver` (nuevo) registra escaneo BLE pasivo vía `PendingIntent` en reposo para reconexión oportunista sin polling periódico.
+  - `BleTransport` ajusta `requestConnectionPriority` (`LOW_POWER` en idle, `HIGH` en transferencia activa). `ConnectionManager` soporta cambio limpio multi-dispositivo (`switchTargetMac`) y expone `lastErrorFlow`.
+- **Errores Accionables, Logging & CrashReporter (`GlassPanelViewModel/Content`, `TodayViewModel/HomeScreens`, `CrashReporter`, `GlassesConfig`, `GlassesSettingsViewModel`)**:
+  - `TodayViewModel` / `TodayScreen` y `GlassPanelViewModel` / `GlassPanelContent` observan `ConnectionManager.lastErrorFlow` y muestran tarjetas de error con acción **Reintentar** (`ACTION_RETRY_CONNECTION`) + `SnackbarHost`.
+  - `CrashReporter` mueve sus logs rotados a almacenamiento interno (`filesDir/logs`), delega siempre al `defaultHandler` en release sin absorber excepciones y elimina llamadas directas a `android.util.Log`.
+  - `GlassesConfig` y `GlassesSettingsViewModel` unifican el logging en `LogBus.warn`, y `GlassesConfig.setBrightness` sincroniza en vivo de forma segura.
+- **IA, Tool Calling, TLS Estricto, Traducción HUD & Locale/Moneda (`AiProvider`, `AiHttpClient`, `ClaudeClient`, `OpenAiClient`, `AgenticToolExecutor`, `AiConversation`, `AiSettingsActivity`, `Prefs`, `TranslationSession`, `SmartTranslateHudHandler`)**:
+  - `AiProvider.CLAUDE.defaultModel` actualizado de `claude-haiku-5-5` a `claude-haiku-4-5-20251001` y agregada lista `suggestedModels` con chips interactivos en `AiSettingsActivity`.
+  - Selector de **Región y moneda** (`es-CO/COP`, `es-MX/MXN`, `es-ES/EUR`, `es-AR/ARS`, `en-US/USD`) en `AiSettingsActivity`, `Prefs.userLocale`/`userCurrency` e inyección dinámica en prompts, chat, `TodayScreen`, `RoutineEditor` y `GlassPanelViewModel`.
+  - `AiHttpClient` aplica TLS fail-closed cuando `ignoreSsl == false` (sin retry automático con bypass ante `SSLException`).
+  - `ClaudeClient` y `OpenAiClient` implementan `supportsToolCalling() = true` y `chat(...)` para `AgenticToolExecutor`; `AgenticExecutionResult.failed` habilita fallback multi-proveedor en `AiConversation.askAi()`.
+  - `TranslationSession.translateAndPush` integrado en `SmartTranslateHudHandler` para traducir con el `AiClient` activo (con fallback a HTTP) y dividir en frames HUD de <= 80 chars.
+- **Recursos & Build 16 KB (`values/themes.xml`, `scripts/build-apk.sh`, tests)**:
+  - Eliminado estilo huérfano `Switch.Myvu` en `res/values/themes.xml` que referenciaba `@color/switch_thumb_tint` / `@color/switch_track_tint` eliminados previamente.
+  - `scripts/build-apk.sh` ejecuta `zipalign -c -P 16 4` en `collect()` para debug y release.
+  - Nuevas pruebas unitarias: `ClaudeAndOpenAiToolCallingTest` y `ModernizationCoreTest`.
+
+### Verificación (`[VALIDATOR]` y `[SECOPS]`):
+- `./gradlew testDebugUnitTest`: **78 suites, 470 tests, 0 fallos, 0 errores, 0 omitidos** (exit 0).
+- `./build.sh both --test`: **BUILD SUCCESSFUL**; generados y verificados con `zipalign -c -P 16 4`:
+  - `dist/myvu-0.3-debug.apk` (24.5M, sha256 `a0cae9ffef7a1c02c42ea8ef0c0350666bf2bb4f992552e74da2f61f06caf28f`)
+  - `dist/myvu-0.3-release-unsigned.apk` (3.7M, sha256 `c7348eb29c030518987ed7145338f6af58277e7ee5eb82bf16a64da9b08d3192`)
+  - Checksums en `dist/SHA256SUMS`.
+- `./gradlew lintDebug`: **BUILD SUCCESSFUL** — 0 errores nuevos (25 warnings, 2 hints; 523 incidencias previas del baseline ya resueltas).
+- `rtk trivy fs --scanners vuln,secret,misconfig`: **0 secretos** detectados (`vuln`/`misconfig`: 0 lockfiles soportados en Gradle KTS).
+- Chequeo estático SecOps (`search_code` / `rg`): 0 llamadas directas a `android.util.Log.*` fuera de `LogBus.kt`, `AiHttpClient` fail-closed en TLS, `WakeLock.acquire` acotado con timeout en todos los puntos, `WRITE_SECURE_SETTINGS` y `USE_EXACT_ALARM` fuera de `AndroidManifest.xml`.
+- `codegraph status`: **378 archivos, 9.456 nodos, 20.230 aristas** (indexado al día).

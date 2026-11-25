@@ -1,5 +1,8 @@
 package com.myvu.client.ai
 
+import com.myvu.client.ai.pipeline.AudioChunker
+import com.myvu.client.ai.pipeline.TranscriptMerger
+import com.myvu.client.core.LogBus
 import com.myvu.client.core.SslUtils
 import org.json.JSONException
 import org.json.JSONObject
@@ -13,8 +16,10 @@ import java.net.HttpURLConnection
 import java.nio.charset.StandardCharsets
 
 /**
- * Uploads an audio file directly to an OpenAI-compatible audio-transcription endpoint.
- * Sends the audio file, model, and language = "es", returning ONLY the raw verbatim transcription string.
+ * Uploads audio to an OpenAI-compatible audio-transcription endpoint.
+ * Automatically segments long PCM buffers or audio files into overlapping chunks
+ * so small/local Whisper servers stay within memory & timeout limits, and merges
+ * the resulting text cleanly without boundary word duplication.
  */
 class OpenAiTranscriptionClient @JvmOverloads constructor(
     endpoint: String?,
@@ -33,12 +38,36 @@ class OpenAiTranscriptionClient @JvmOverloads constructor(
     }
 
     @Throws(IOException::class)
-    fun transcribe(pcm: ByteArray, sampleRate: Int, channels: Int): String {
+    @JvmOverloads
+    fun transcribe(
+        pcm: ByteArray,
+        sampleRate: Int,
+        channels: Int,
+        onProgress: ((chunk: Int, total: Int) -> Unit)? = null
+    ): String {
         if (!isConfigured()) {
             throw IOException("$serviceLabel is not fully configured")
         }
         if (pcm.size < MIN_PCM_BYTES) return ""
 
+        val pcmChunks = AudioChunker.splitPcm(pcm, sampleRate, channels)
+        if (pcmChunks.size <= 1) {
+            return transcribeSinglePcm(pcm, sampleRate, channels)
+        }
+
+        LogBus.log("$serviceLabel: Chunked PCM STT (${pcmChunks.size} chunks, total=${pcm.size}B)")
+        val transcripts = ArrayList<String>(pcmChunks.size)
+        pcmChunks.forEachIndexed { idx, chunk ->
+            onProgress?.invoke(idx + 1, pcmChunks.size)
+            val part = transcribeSinglePcm(chunk, sampleRate, channels)
+            if (part.isNotBlank()) transcripts.add(part)
+        }
+        return TranscriptMerger.merge(transcripts)
+    }
+
+    @Throws(IOException::class)
+    private fun transcribeSinglePcm(pcm: ByteArray, sampleRate: Int, channels: Int): String {
+        if (pcm.size < MIN_PCM_BYTES) return ""
         val wav = OpusStream.toWav(pcm, sampleRate, channels)
         return HttpRetry.execute(serviceLabel) {
             transcribeWithWriter { out ->
@@ -48,12 +77,39 @@ class OpenAiTranscriptionClient @JvmOverloads constructor(
     }
 
     @Throws(IOException::class)
-    fun transcribeAudioFile(file: File): String {
+    @JvmOverloads
+    fun transcribeAudioFile(
+        file: File,
+        cacheDir: File? = file.parentFile,
+        onProgress: ((chunk: Int, total: Int) -> Unit)? = null
+    ): String {
         if (!isConfigured()) {
             throw IOException("$serviceLabel is not fully configured")
         }
         if (!file.exists() || file.length() == 0L) return ""
 
+        val chunkFiles = cacheDir?.let { AudioChunker.decodeAndSplitFile(file, it) }
+        if (!chunkFiles.isNullOrEmpty()) {
+            LogBus.log("$serviceLabel: Chunked file STT (${chunkFiles.size} segments for ${file.name})")
+            return try {
+                val transcripts = ArrayList<String>(chunkFiles.size)
+                chunkFiles.forEachIndexed { idx, chunkFile ->
+                    onProgress?.invoke(idx + 1, chunkFiles.size)
+                    val part = transcribeSingleAudioFile(chunkFile)
+                    if (part.isNotBlank()) transcripts.add(part)
+                }
+                TranscriptMerger.merge(transcripts)
+            } finally {
+                chunkFiles.forEach { runCatching { it.delete() } }
+            }
+        }
+
+        onProgress?.invoke(1, 1)
+        return transcribeSingleAudioFile(file)
+    }
+
+    @Throws(IOException::class)
+    private fun transcribeSingleAudioFile(file: File): String {
         val filename = file.name
         val contentType = when {
             filename.endsWith(".m4a", ignoreCase = true) -> "audio/m4a"
@@ -90,14 +146,18 @@ class OpenAiTranscriptionClient @JvmOverloads constructor(
             conn.doOutput = true
 
             DataOutputStream(conn.outputStream).use { out ->
-                // Send audio file part, model, and language = "es"
                 writeAudioPart(out)
                 if (model.isNotEmpty()) {
                     writeTextPart(out, "model", model)
                 }
-                val lang = customLanguage?.ifBlank { "es" } ?: "es"
+                val lang = customLanguage?.trim()?.ifBlank { "es" } ?: "es"
                 writeTextPart(out, "language", lang)
-                writeTextPart(out, "prompt", "Transcripción precisa de consultas, preguntas y comandos en español: clima, tiempo, temperatura que hará o habrá, pronóstico, mensajes, llamadas, notas y recordatorios.")
+                val promptHint = if (lang.startsWith("es", ignoreCase = true)) {
+                    "Transcripción precisa de consultas, reuniones, notas, clima, mensajes, llamadas y recordatorios."
+                } else {
+                    "Accurate verbatim transcription of voice queries, meetings, notes, reminders, and commands."
+                }
+                writeTextPart(out, "prompt", promptHint)
                 out.writeBytes("--$BOUNDARY--\r\n")
                 out.flush()
             }

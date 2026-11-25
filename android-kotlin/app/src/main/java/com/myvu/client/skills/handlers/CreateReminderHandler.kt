@@ -1,8 +1,9 @@
 package com.myvu.client.skills.handlers
 
-import com.myvu.client.core.errors.userMessage
 import android.content.Context
 import com.myvu.client.core.LogBus
+import com.myvu.client.core.Prefs
+import com.myvu.client.core.errors.userMessage
 import com.myvu.client.database.ReminderRepository
 import com.myvu.client.reminder.ReminderScheduler
 import com.myvu.client.reminder.ReminderTimeParser
@@ -11,12 +12,11 @@ import com.myvu.client.skills.SkillResult
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 
 /**
  * Enhanced Reminder Creation Handler:
- * Parses relative durations ("en 20 minutos", "2h") and exact clock times ("17:30", "5:30 pm")
- * and schedules persistent alarms synced with Meizu Myvu AR glasses notifications.
+ * Parses relative durations ("en 20 minutos", "2h", "3d"), natural dates ("mañana 8:30 am", "pasado mañana 14:00"),
+ * ISO date-times, and exact clock times, informing the user explicitly if fallback scheduling was used.
  */
 class CreateReminderHandler : SkillHandler {
 
@@ -34,15 +34,18 @@ class CreateReminderHandler : SkillHandler {
                 return SkillResult(false, "Falta especificar el título o motivo del recordatorio.")
             }
 
-            val triggerAt: Long = if (timeInput.matches(Regex("^\\d+$"))) {
-                val mins = timeInput.toInt()
-                System.currentTimeMillis() + (mins * 60 * 1000L)
+            val now = System.currentTimeMillis()
+            var usedFallback = false
+            val triggerAt: Long = if (timeInput.matches(Regex("^\\d+$")) && timeInput.length <= 5) {
+                val mins = timeInput.toLong()
+                now + (mins * 60_000L)
             } else {
-                val parsedMillis = ReminderTimeParser.parseTimeToMillis(timeInput)
-                if (parsedMillis > System.currentTimeMillis()) {
-                    parsedMillis
+                val parsed = ReminderTimeParser.parseDetailed(timeInput, now)
+                if (parsed.millis > now && !parsed.usedFallback) {
+                    parsed.millis
                 } else {
-                    System.currentTimeMillis() + (30 * 60 * 1000L) // fallback 30m
+                    usedFallback = true
+                    now + (30 * 60_000L)
                 }
             }
 
@@ -64,10 +67,24 @@ class CreateReminderHandler : SkillHandler {
                     repository.updateReminderState(reminder.id, "FAILED")
                 }
 
-                val timeFmt = SimpleDateFormat("h:mm a (EEEE d 'de' MMMM)", Locale("es", "CO"))
+                val locale = Prefs.userLocale(context)
+                val timeFmt = SimpleDateFormat("h:mm a (EEEE d 'de' MMMM)", locale)
                 val formattedTarget = timeFmt.format(Date(triggerAt))
+                val fallbackNote = if (usedFallback) {
+                    "\n⚠️ *No entendí exactamente \"$timeInput\"; lo dejé en 30 minutos por defecto.*"
+                } else {
+                    ""
+                }
 
-                SkillResult(true, "⏰ **Recordatorio programado**: \"$title\" para el **$formattedTarget**.")
+                SkillResult(
+                    true,
+                    "⏰ **Recordatorio programado**: \"$title\" para el **$formattedTarget**.$fallbackNote",
+                    payload = mapOf(
+                        "reminderId" to reminder.id,
+                        "triggerAt" to triggerAt,
+                        "usedFallback" to usedFallback
+                    )
+                )
             } else {
                 SkillResult(false, "No se pudo guardar el recordatorio en la base de datos.")
             }

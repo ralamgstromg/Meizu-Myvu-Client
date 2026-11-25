@@ -4,11 +4,9 @@ import com.myvu.client.core.LogBus
 import com.myvu.client.core.SslUtils
 import org.json.JSONException
 import org.json.JSONObject
-import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
-import java.net.URL
 import java.nio.charset.StandardCharsets
 import javax.net.ssl.SSLException
 
@@ -74,16 +72,16 @@ abstract class AiHttpClient @JvmOverloads constructor(
             conn.setRequestProperty("content-type", "application/json")
             authorize(conn)
             val isPrivateHost = targetUrl.contains("://10.") ||
-                    targetUrl.contains("://192.168.") ||
-                    targetUrl.contains("://172.16.") ||
-                    targetUrl.contains("://172.17.") ||
-                    targetUrl.contains("://172.18.") ||
-                    targetUrl.contains("://172.19.") ||
-                    targetUrl.contains("://172.2") ||
-                    targetUrl.contains("://172.30.") ||
-                    targetUrl.contains("://172.31.") ||
-                    targetUrl.contains("localhost") ||
-                    targetUrl.contains("127.0.0.1")
+                targetUrl.contains("://192.168.") ||
+                targetUrl.contains("://172.16.") ||
+                targetUrl.contains("://172.17.") ||
+                targetUrl.contains("://172.18.") ||
+                targetUrl.contains("://172.19.") ||
+                targetUrl.contains("://172.2") ||
+                targetUrl.contains("://172.30.") ||
+                targetUrl.contains("://172.31.") ||
+                targetUrl.contains("localhost") ||
+                targetUrl.contains("127.0.0.1")
             val isLocal = isPrivateHost
             conn.connectTimeout = if (isLocal) LOCAL_CONNECT_TIMEOUT_MS else CONNECT_TIMEOUT_MS
             conn.readTimeout = customReadTimeoutMs ?: if (isLocal) LOCAL_READ_TIMEOUT_MS else READ_TIMEOUT_MS
@@ -106,8 +104,7 @@ abstract class AiHttpClient @JvmOverloads constructor(
             return response
         } catch (e: SSLException) {
             if (!bypassSsl) {
-                LogBus.warn("${provider.displayName} SSL failed, retrying with SSL bypass...")
-                return postRawInternal(body, true, customReadTimeoutMs)
+                LogBus.warn("${provider.displayName} SSL failed; failing closed (strict TLS)")
             }
             throw e
         } finally {
@@ -140,6 +137,7 @@ abstract class AiHttpClient @JvmOverloads constructor(
                 val error = JSONObject(response).optJSONObject("error")
                 if (error != null) return error.optString("message", response)
             } catch (ignored: JSONException) {
+                LogBus.trace("AiHttpClient: non-JSON error body: ${ignored.message}")
             }
             return response.substring(0, Math.min(200, response.length))
         }

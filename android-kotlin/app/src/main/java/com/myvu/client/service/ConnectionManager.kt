@@ -1,9 +1,15 @@
 package com.myvu.client.service
 
+import android.app.PendingIntent
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothGatt
 import android.bluetooth.BluetoothManager
+import android.bluetooth.le.ScanFilter
+import android.bluetooth.le.ScanSettings
 import android.content.Context
+import android.content.Intent
+import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import com.myvu.client.ai.AiConversation
@@ -21,9 +27,11 @@ import com.myvu.client.app.feature.Trackpad
 import com.myvu.client.core.GlassesConfig
 import com.myvu.client.core.Hex
 import com.myvu.client.core.LogBus
-import com.myvu.client.core.errors.attempt
 import com.myvu.client.core.Prefs
+import com.myvu.client.core.errors.AppError
+import com.myvu.client.core.errors.attempt
 import com.myvu.client.crypto.StarryCrypto
+import com.myvu.client.hud.ContextualHudWorker
 import com.myvu.client.nav.FusedLocationSource
 import com.myvu.client.nav.NavSession
 import com.myvu.client.protocol.AbilityReply
@@ -82,6 +90,7 @@ class ConnectionManager(
 
     fun interface Listener {
         fun onStateChanged(state: ConnectionState)
+        fun onErrorChanged(error: AppError?) {}
     }
 
     private val context: Context = context.applicationContext
@@ -91,6 +100,9 @@ class ConnectionManager(
 
     private val _stateFlow = MutableStateFlow(ConnectionState.IDLE)
     val stateFlow: StateFlow<ConnectionState> = _stateFlow.asStateFlow()
+
+    private val _lastErrorFlow = MutableStateFlow<AppError?>(null)
+    val lastErrorFlow: StateFlow<AppError?> = _lastErrorFlow.asStateFlow()
 
     private var sessionStartTimeMs: Long = 0L
 
@@ -108,6 +120,27 @@ class ConnectionManager(
         }
 
     fun state(): ConnectionState = state
+
+    fun isConnectingOrReady(): Boolean {
+        return state == ConnectionState.CONNECTING ||
+            state == ConnectionState.PAIRING ||
+            state == ConnectionState.SESSION ||
+            state == ConnectionState.READY
+    }
+
+    fun isWaitingPassiveScan(): Boolean = passiveScanRegistered && state != ConnectionState.READY
+
+    fun clearLastError() {
+        if (_lastErrorFlow.value != null) {
+            _lastErrorFlow.value = null
+            listener?.onErrorChanged(null)
+        }
+    }
+
+    private fun publishError(error: AppError?) {
+        _lastErrorFlow.value = error
+        listener?.onErrorChanged(error)
+    }
 
     fun connectedUptimeMs(): Long {
         if (state == ConnectionState.READY && sessionStartTimeMs > 0L) {
@@ -127,6 +160,8 @@ class ConnectionManager(
     /** BLE discovery for the "auto search" connect path; null unless searching. */
     private var scanner: GlassesScanner? = null
     private var glassesInfoVal: DeviceInfo? = null
+    @Volatile
+    private var passiveScanRegistered = false
 
     fun glassesInfo(): DeviceInfo? = glassesInfoVal
 
@@ -157,10 +192,48 @@ class ConnectionManager(
     @Volatile
     private var isRelayFeatureActive: Boolean = false
 
+    @Volatile
+    private var highPerfActive: Boolean = false
+
+    private val bleIdleSettleRunnable = Runnable {
+        if (state == ConnectionState.READY && !highPerfActive) {
+            setBlePriority(BluetoothGatt.CONNECTION_PRIORITY_LOW_POWER)
+        }
+    }
+
+    private val audioConnectRunnable = Runnable {
+        if (state == ConnectionState.READY) {
+            connectAudioProfiles()
+        }
+    }
+
     fun setRelayFeatureActive(active: Boolean) {
         isRelayFeatureActive = active
         if (active) {
             wakeRelay(force = true)
+        }
+    }
+
+    private fun setBlePriority(priority: Int) {
+        ble?.requestConnectionPriority(priority)
+    }
+
+    private fun scheduleBleIdleSettle(delayMs: Long = BLE_IDLE_SETTLE_MS) {
+        conn.removeCallbacks(bleIdleSettleRunnable)
+        conn.postDelayed(bleIdleSettleRunnable, delayMs)
+    }
+
+    fun setHighPerformanceBle(high: Boolean) {
+        if (high) {
+            highPerfActive = true
+            conn.removeCallbacks(bleIdleSettleRunnable)
+            setBlePriority(BluetoothGatt.CONNECTION_PRIORITY_HIGH)
+        } else {
+            highPerfActive = false
+            if (state == ConnectionState.READY) {
+                setBlePriority(BluetoothGatt.CONNECTION_PRIORITY_BALANCED)
+                scheduleBleIdleSettle(BLE_POST_INTERACTION_SETTLE_MS)
+            }
         }
     }
 
@@ -180,8 +253,7 @@ class ConnectionManager(
 
     /**
      * Connects the standard HFP/A2DP audio profiles so the glasses light their
-     * own "phone connected" indicator. Kept across auto-reconnects; closed only
-     * on shutdown. See AudioProfiles for the permission caveats.
+     * own "phone connected" indicator. Released on teardown to keep idle RAM/IPC zero.
      */
     private var audioProfiles: AudioProfiles? = null
     private var audioProfilesAttempted = false
@@ -208,9 +280,16 @@ class ConnectionManager(
     /** Glasses input policy: AI button, wake word, touchpad gestures, weather and battery requests. */
     private val events = GlassesEventHandler(context, inbound, object : GlassesEventHandler.Delegate {
         override fun wakeRelay() { supervisor?.wake(force = true) }
-        override fun triggerAi(triggerCode: Int) { ai().onTrigger(triggerCode) }
+        override fun triggerAi(triggerCode: Int) {
+            setHighPerformanceBle(true)
+            conn.postDelayed({ if (state == ConnectionState.READY) setHighPerformanceBle(false) }, 12_000L)
+            ai().onTrigger(triggerCode)
+        }
         // Never create the conversation just to close it.
-        override fun pageClosed() { ai?.onPageClosed() }
+        override fun pageClosed() {
+            setHighPerformanceBle(false)
+            ai?.onPageClosed()
+        }
         override fun refreshWeather() { weather().refresh() }
         override fun updateBattery(battery: Int, isCharging: Boolean) { updateGlassesBattery(battery, isCharging) }
         override fun sendAction(actionJson: String) { this@ConnectionManager.sendAction(actionJson) }
@@ -275,8 +354,8 @@ class ConnectionManager(
             }
         }
         try {
-            val target = glassesInfoVal?.btMac?.takeIf { it.isNotBlank() } ?: com.myvu.client.core.Prefs.targetMac(context)
-            com.myvu.client.service.BluetoothDeviceManager.getInstance(context).updateGlassesBatteryLevel(target, battery)
+            val target = glassesInfoVal?.btMac?.takeIf { it.isNotBlank() } ?: Prefs.targetMac(context)
+            BluetoothDeviceManager.getInstance(context).updateGlassesBatteryLevel(target, battery)
         } catch (e: Exception) {
             LogBus.warn("ConnectionManager -> Could not propagate glasses battery to DB: ${e.message}")
         }
@@ -296,12 +375,11 @@ class ConnectionManager(
                     LogBus.log("ConnectionManager -> Switching device from $normalizedOldMac to $normalizedNewMac: disconnecting previous device first")
                     cancelReconnect()
                     teardown()
-                    audioProfiles?.close()
-                    audioProfiles = null
                     state = ConnectionState.IDLE
                 }
             }
             userStopped = false
+            clearLastError()
             Prefs.setAutoReconnectEnabled(context, true)
             cancelReconnect()
             targetMac = normalizedNewMac
@@ -326,6 +404,7 @@ class ConnectionManager(
                 return@post
             }
             userStopped = false
+            clearLastError()
             Prefs.setAutoReconnectEnabled(context, true)
             cancelReconnect()
             beginAutoSearch()
@@ -342,42 +421,45 @@ class ConnectionManager(
         val bm = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
         val adapter = bm?.adapter
         if (adapter == null) {
-            failHard("no Bluetooth adapter on this device")
+            failHard("Sin adaptador Bluetooth en este dispositivo")
             return
         }
         if (!adapter.isEnabled) {
-            failHard("Bluetooth is off -- turn it on and reconnect")
+            failHard("Bluetooth apagado: enciéndelo y reintenta")
             return
         }
         // Reuse CONNECTING: the pairing overlay already reads this as
         // "Searching for your glasses", which is exactly what we're doing.
         state = ConnectionState.CONNECTING
         if (scanner == null) scanner = GlassesScanner(adapter, conn)
-        scanner?.start(object : GlassesScanner.Callback {
-            override fun onFound(device: BluetoothDevice, name: String?) {
-                conn.post { connectTo(device.address) }
-            }
+        scanner?.start(
+            cb = object : GlassesScanner.Callback {
+                override fun onFound(device: BluetoothDevice, name: String?) {
+                    conn.post { connectTo(device.address) }
+                }
 
-            override fun onTimeout() {
-                conn.post {
-                    val bonded = firstBondedGlasses(adapter)
-                    if (bonded != null) {
-                        LogBus.log(
-                            "no advertisement seen; trying the bonded glasses ${bonded.address}"
-                        )
-                        connectTo(bonded.address)
-                    } else {
-                        failHard(
-                            "couldn't find your glasses -- make sure they're on and nearby, then try again"
-                        )
+                override fun onTimeout() {
+                    conn.post {
+                        val bonded = firstBondedGlasses(adapter)
+                        if (bonded != null) {
+                            LogBus.log(
+                                "no advertisement seen; trying the bonded glasses ${bonded.address}"
+                            )
+                            connectTo(bonded.address)
+                        } else {
+                            failHard(
+                                "No se encontraron tus gafas MYVU. Asegúrate de que estén encendidas y cerca."
+                            )
+                        }
                     }
                 }
-            }
 
-            override fun onError(reason: String) {
-                conn.post { failHard("auto-search failed: $reason") }
-            }
-        })
+                override fun onError(reason: String) {
+                    conn.post { failHard("Error al buscar gafas: $reason") }
+                }
+            },
+            initialPairing = true
+        )
     }
 
     /** Adopt a discovered/bonded MAC and run the normal connect flow. */
@@ -388,13 +470,15 @@ class ConnectionManager(
         beginConnect()
     }
 
+    @android.annotation.SuppressLint("MissingPermission")
     private fun firstBondedGlasses(adapter: BluetoothAdapter): BluetoothDevice? {
         try {
             for (d in adapter.bondedDevices) {
                 val n = d.name
                 if (n != null && n.uppercase(Locale.US).contains("MYVU")) return d
             }
-        } catch (ignored: SecurityException) {
+        } catch (e: SecurityException) {
+            LogBus.warn("ConnectionManager -> Missing BLUETOOTH_CONNECT reading bonded devices: ${e.message}")
         }
         return null
     }
@@ -405,8 +489,7 @@ class ConnectionManager(
             Prefs.setAutoReconnectEnabled(context, false)
             cancelReconnect()
             teardown()
-            audioProfiles?.close()
-            audioProfiles = null
+            clearLastError()
             state = ConnectionState.IDLE
         }
     }
@@ -420,8 +503,7 @@ class ConnectionManager(
             LogBus.log("ConnectionManager -> disconnectForSwitch: releasing current device session & services")
             cancelReconnect()
             teardown()
-            audioProfiles?.close()
-            audioProfiles = null
+            clearLastError()
             state = ConnectionState.IDLE
             onComplete?.invoke()
         }
@@ -429,15 +511,17 @@ class ConnectionManager(
 
     fun shutdown() {
         stop()
-        conn.post {
-            audioProfiles?.close()
-            audioProfiles = null
-        }
         connThread.quitSafely()
     }
 
     private fun teardown() {
         scanner?.stop()
+        stopPassiveScan()
+        conn.removeCallbacks(batteryQueryTask)
+        conn.removeCallbacks(bleIdleSettleRunnable)
+        conn.removeCallbacks(audioConnectRunnable)
+        highPerfActive = false
+        ContextualHudWorker.cancel(context)
         // Release any ongoing Bluetooth SCO audio channel
         TouchGestureManager.releaseBluetoothSco(context)
         // Fully release AI conversation (executor threads + TTS engine binding)
@@ -465,12 +549,16 @@ class ConnectionManager(
         lastSentBtStatus = LinkCommands.BTSTATUS_DEFAULT
         audioProfilesAttempted = false
 
-        if (userStopped || !Prefs.autoReconnectEnabled(context)) {
-            audioProfiles?.close()
-            audioProfiles = null
+        // Liberar proxies HFP/A2DP y BroadcastReceiver al quedar sin sesión activa para cero consumo en reposo.
+        audioProfiles?.close()
+        audioProfiles = null
+
+        try {
+            BluetoothDeviceManager.getInstance(context).setGlassesConnected(targetMac, false)
+        } catch (e: Exception) {
+            LogBus.trace("ConnectionManager -> setGlassesConnected(false) ignored: ${e.message}")
         }
     }
-
 
     private fun closeRelay() {
         rfcomm?.close()
@@ -489,14 +577,21 @@ class ConnectionManager(
             state = ConnectionState.IDLE
             return
         }
+        stopPassiveScan()
         val bm = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
         val adapter = bm?.adapter
         if (adapter == null) {
-            failHard("no Bluetooth adapter on this device")
+            failHard("Sin adaptador Bluetooth en este dispositivo")
             return
         }
         if (!adapter.isEnabled) {
-            failHard("Bluetooth is off -- turn it on and reconnect")
+            // El adaptador está apagado: quedar en reposo esperando ACTION_STATE_CHANGED (STATE_ON)
+            // sin gastar intentos ni mantener alarmas activas.
+            teardown()
+            clearLastError()
+            reconnectAttempt = 0
+            state = ConnectionState.IDLE
+            LogBus.log("Bluetooth adapter OFF -- waiting passively for STATE_ON")
             return
         }
 
@@ -509,13 +604,11 @@ class ConnectionManager(
         LogBus.log("target=$targetMac ownId=${Hex.encode(idBytes)} session=$sessId")
 
         val target = targetMac ?: run {
-            failHard("target MAC is null")
+            failHard("Dirección MAC de gafas vacía")
             return
         }
         val dev = adapter.getRemoteDevice(target)
         device = dev
-        // Stand up (once) the classic-audio profile manager. Reused across
-        // reconnects so the profile proxies bind a single time.
         if (audioProfiles == null) {
             audioProfiles = AudioProfiles(context, adapter, target, audioListener)
         }
@@ -534,6 +627,7 @@ class ConnectionManager(
      * stand-in rather than our real MAC. Confirmed on hardware that the glasses
      * accept it -- they only use it to key the session.
      */
+    @android.annotation.SuppressLint("HardwareIds")
     private fun localIdentity(adapter: BluetoothAdapter): String {
         val addr = adapter.address
         if (addr == null || addr.isEmpty() || "02:00:00:00:00:00" == addr) {
@@ -547,11 +641,7 @@ class ConnectionManager(
     override fun onReady(transport: BleTransport) {
         LogBus.log("BLE link stable -- starting the ECDH bond")
         state = ConnectionState.PAIRING
-        connectAudioProfiles()
-        // Report the truthful status now: the BLE ACL is up, so at least
-        // CONNECTED_ACL holds; if the audio profiles happen to already be
-        // connected (a warm reconnect), advertise that instead. We upgrade this
-        // to HFP/A2DP later, once connectAudioProfiles() takes effect.
+        // Lectura pasiva del estado HFP/A2DP actual sin lanzar paging clásico simultáneo al handshake ECDH BLE.
         val btStatus = audioProfiles?.currentBtStatus() ?: LinkCommands.BTSTATUS_CONNECTED_ACL
         lastSentBtStatus = btStatus
         val id = ownId ?: return
@@ -571,7 +661,7 @@ class ConnectionManager(
 
                 override fun onFailed(reason: String) {
                     pairing = null
-                    fail("BLE pairing failed: $reason")
+                    fail("Error en emparejamiento BLE: $reason")
                 }
             }
         )
@@ -665,16 +755,18 @@ class ConnectionManager(
             LogBus.log("BLE disconnected (stopped by user)")
             cancelReconnect()
             teardown()
+            clearLastError()
             state = ConnectionState.IDLE
             return
         }
         LogBus.warn("BLE $reason")
+        publishError(AppError.Device("Enlace BLE perdido: $reason").report("ConnectionManager"))
         teardown()
         state = ConnectionState.FAILED
         scheduleReconnect("BLE link dropped")
     }
 
-    // ---------------------------------------------------------- reconnect
+    // ---------------------------------------------------------- reconnect & passive scan
 
     private var userStopped = !Prefs.autoReconnectEnabled(context)
     private var reconnectAttempt = 0
@@ -684,19 +776,75 @@ class ConnectionManager(
         beginConnect()
     }
 
+    private fun passiveScanPendingIntent(): PendingIntent {
+        val intent = Intent(context, PassiveBleScanReceiver::class.java)
+        val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+            (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0)
+        return PendingIntent.getBroadcast(context, PASSIVE_SCAN_REQUEST_CODE, intent, flags)
+    }
+
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun startPassiveScanIfPossible() {
+        if (passiveScanRegistered || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val mac = targetMac?.trim()?.uppercase(Locale.US) ?: return
+        if (!BluetoothAdapter.checkBluetoothAddress(mac)) return
+        val bm = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager ?: return
+        val adapter = bm.adapter ?: return
+        if (!adapter.isEnabled) return
+        val leScanner = adapter.bluetoothLeScanner ?: return
+        try {
+            val filters = listOf(ScanFilter.Builder().setDeviceAddress(mac).build())
+            val settings = ScanSettings.Builder()
+                .setScanMode(ScanSettings.SCAN_MODE_LOW_POWER)
+                .build()
+            leScanner.startScan(filters, settings, passiveScanPendingIntent())
+            passiveScanRegistered = true
+            LogBus.bluetooth("Registered passive BLE PendingIntent scan for $mac")
+        } catch (e: Exception) {
+            LogBus.warn("ConnectionManager -> Passive BLE scan skipped: ${e.message}")
+        }
+    }
+
+    @android.annotation.SuppressLint("MissingPermission")
+    private fun stopPassiveScan() {
+        if (!passiveScanRegistered || Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val bm = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+        try {
+            bm?.adapter?.bluetoothLeScanner?.stopScan(passiveScanPendingIntent())
+        } catch (e: Exception) {
+            LogBus.trace("ConnectionManager -> stopPassiveScan ignored: ${e.message}")
+        } finally {
+            passiveScanRegistered = false
+        }
+    }
+
     private fun scheduleReconnect(why: String) {
         if (userStopped || !Prefs.autoReconnectEnabled(context)) {
             LogBus.log("$why -- auto-reconnect disabled by user; skipping reconnect")
             return
         }
+        val bm = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+        if (bm?.adapter?.isEnabled != true) {
+            LogBus.log("$why -- Bluetooth adapter OFF; waiting passively for STATE_ON")
+            conn.removeCallbacks(reconnectRunnable)
+            reconnectAttempt = 0
+            return
+        }
+
         conn.removeCallbacks(reconnectRunnable)
         reconnectAttempt++
-        // Glasses left off or out of range: a retry every minute all day drains the phone battery.
-        val delay = if (reconnectAttempt > MAX_FAST_RECONNECT_ATTEMPTS) {
-            SLOW_RECONNECT_MS
-        } else {
-            Math.min(RECONNECT_MAX_MS, RECONNECT_BASE_MS * (1L shl Math.min(5, reconnectAttempt - 1)))
+        if (reconnectAttempt > MAX_FAST_RECONNECT_ATTEMPTS) {
+            startPassiveScanIfPossible()
+            if (!shouldScheduleSlowPoll(passiveScanRegistered)) {
+                LogBus.log("$why -- passive BLE scan active; suspending periodic active retries to save battery")
+                listener?.onStateChanged(state)
+                return
+            }
+            LogBus.log("$why -- passive scan unavailable; fallback retry in ${SLOW_RECONNECT_MS / 1000}s")
+            conn.postDelayed(reconnectRunnable, SLOW_RECONNECT_MS)
+            return
         }
+        val delay = Math.min(RECONNECT_MAX_MS, RECONNECT_BASE_MS * (1L shl Math.min(5, reconnectAttempt - 1)))
         LogBus.log("$why -- retrying in ${delay / 1000}s")
         conn.postDelayed(reconnectRunnable, delay)
     }
@@ -704,24 +852,48 @@ class ConnectionManager(
     private fun cancelReconnect() {
         conn.removeCallbacks(reconnectRunnable)
         reconnectAttempt = 0
+        stopPassiveScan()
+    }
+
+    fun onBluetoothAdapterOff() {
+        conn.post {
+            LogBus.bluetooth("ConnectionManager -> Bluetooth adapter turned OFF; entering zero-power idle wait")
+            passiveScanRegistered = false
+            conn.removeCallbacks(reconnectRunnable)
+            reconnectAttempt = 0
+            teardown()
+            clearLastError()
+            state = ConnectionState.IDLE
+        }
+    }
+
+    fun onBluetoothAdapterOn() {
+        conn.post {
+            if (userStopped || !Prefs.autoReconnectEnabled(context) || isConnectingOrReady()) return@post
+            val mac = targetMac?.trim()?.ifEmpty { null } ?: Prefs.targetMac(context).trim().ifEmpty { null }
+            if (mac != null) {
+                targetMac = mac.uppercase(Locale.US)
+                reconnectAttempt = 0
+                LogBus.bluetooth("ConnectionManager -> Bluetooth adapter ON; resuming BLE connection to $targetMac")
+                beginConnect()
+            }
+        }
     }
 
     /**
-     * Android avisó de un enlace ACL con [mac]. Si son las gafas objetivo y hay un reintento pendiente
-     * (típicamente el de 10 min tras mucho tiempo ausentes), conecta ya en vez de esperar el temporizador:
-     * permite espaciar mucho los reintentos sin perder reacción cuando las gafas se encienden.
+     * Android avisó de un enlace ACL (o scan BLE pasivo) con [mac]. Si son las gafas objetivo y hay
+     * auto-reconexión habilitada sin conexión activa, conecta de inmediato en vez de esperar.
      */
     fun onDeviceAclConnected(mac: String) {
         conn.post {
             if (userStopped || !Prefs.autoReconnectEnabled(context)) return@post
-            if (reconnectAttempt == 0 || state == ConnectionState.READY) return@post
+            if (isConnectingOrReady()) return@post
             if (!mac.equals(targetMac, ignoreCase = true)) return@post
-            LogBus.bluetooth("ACL up for target while reconnect pending -> retrying now")
+            LogBus.bluetooth("ACL/BLE signal for target -> reconnecting immediately")
             conn.removeCallbacks(reconnectRunnable)
-            reconnectRunnable.run()
+            beginConnect()
         }
     }
-
 
     // ------------------------------------------------------- BLE session
 
@@ -964,9 +1136,24 @@ class ConnectionManager(
 
     private fun onSessionReady(transport: Transport?) {
         state = ConnectionState.READY
+        clearLastError()
         cancelReconnect()
+        try {
+            BluetoothDeviceManager.getInstance(context).setGlassesConnected(targetMac, true)
+        } catch (e: Exception) {
+            LogBus.trace("ConnectionManager -> setGlassesConnected(true) ignored: ${e.message}")
+        }
+        ContextualHudWorker.sync(context)
+
         if (transport != null) {
             relayEstablished()
+        } else {
+            // Mantener prioridad BALANCED durante la ráfaga inicial de ajustes y perfil clásico;
+            // tras BLE_IDLE_SETTLE_MS pasar a LOW_POWER para ahorrar batería.
+            setBlePriority(selectInitialSessionPriority(highPerfActive))
+            if (!highPerfActive) {
+                scheduleBleIdleSettle(BLE_IDLE_SETTLE_MS)
+            }
         }
         // Drain into a local snapshot to prevent re-entrant infinite loops
         val toFlush = ArrayList<PendingAction>()
@@ -982,13 +1169,12 @@ class ConnectionManager(
 
         // applyDefaults sends the full settings burst (language, brightness, volume, etc.).
         // It must run exactly once per physical connection to avoid duplicate messages.
-        // - When BLE completes first (transport==null): run defaults, unless relay is already READY.
-        // - When relay completes (transport!=null): run defaults only if BLE hasn't done it yet
-        //   (i.e., the BLE session was not ready before the relay came up, which is the normal path).
         val bleAlreadyApplied = bleSession.ready && transport != null
         if (!bleAlreadyApplied) {
             applyDefaults()
-            connectAudioProfiles()
+            // Diferir el arranque de HFP/A2DP hasta después de la ráfaga BLE inicial para evitar colisiones de radio.
+            conn.removeCallbacks(audioConnectRunnable)
+            conn.postDelayed(audioConnectRunnable, AUDIO_CONNECT_DELAY_MS)
         } else {
             LogBus.log("applyDefaults skipped on relay session — BLE already applied settings")
         }
@@ -999,14 +1185,15 @@ class ConnectionManager(
                 supervisor?.start()
             }
             conn.postDelayed({
-                supervisor?.wake(force = true)
+                supervisor?.wake(force = shouldForceRelayOnSessionReady(isRelayFeatureActive))
             }, 2500)
         }
     }
 
     private fun connectAudioProfiles() {
         val dev = device ?: return
-        if (audioProfiles != null) {
+        if (audioProfiles != null && !audioProfilesAttempted) {
+            audioProfilesAttempted = true
             LogBus.log("ConnectionManager: Auto-connecting Bluetooth Audio profiles (HFP + A2DP)...")
             audioProfiles?.connect(dev)
         }
@@ -1028,8 +1215,10 @@ class ConnectionManager(
             attempt("Glasses settings sync: setMusicTpControl") { sendActionNow(SystemSettings.setMusicTpControl(Prefs.musicTouchPanelEnabled(context))) }
             attempt("Glasses settings sync: setAirMode") { if (Prefs.airModeEnabled(context)) sendActionNow(SystemSettings.setAirMode(true)) }
             attempt("Glasses settings sync: toggleWifi") { sendActionNow(SystemSettings.toggleWifi(Prefs.wifiEnabled(context))) }
-            attempt("Glasses settings sync: setLanguage") { sendActionNow(SystemSettings.setLanguage("es", "CO")) }
-            try {
+            val locale = Prefs.userLocale(context)
+            val country = locale.country.ifBlank { "CO" }
+            attempt("Glasses settings sync: setLanguage") { sendActionNow(SystemSettings.setLanguage(locale.language, country)) }
+            attempt("Glasses settings sync: assistantConfig") {
                 sendActionNow(
                     AiProtocol.assistantConfig(
                         Prefs.voiceWakeupEnabled(context),
@@ -1038,7 +1227,6 @@ class ConnectionManager(
                     AiProtocol.PKG,
                     AiProtocol.PKG
                 )
-            } catch (ignored: Exception) {
             }
         }, 400)
         conn.postDelayed({
@@ -1153,6 +1341,7 @@ class ConnectionManager(
     fun openTeleprompter(text: String, title: String) {
         conn.post {
             try {
+                setHighPerformanceBle(true)
                 sendActionNow(
                     Teleprompter.buildOpen(text, title),
                     AppLayer.PKG_LAUNCHER, AppLayer.PKG_TICI
@@ -1165,9 +1354,12 @@ class ConnectionManager(
                         )
                     } catch (e: Exception) {
                         LogBus.error("teleprompter content failed", e)
+                    } finally {
+                        conn.postDelayed({ setHighPerformanceBle(false) }, 1200L)
                     }
                 }, Teleprompter.OPEN_TO_CONTENT_DELAY_MS)
             } catch (e: Exception) {
+                setHighPerformanceBle(false)
                 LogBus.error("teleprompter open failed", e)
             }
         }
@@ -1234,18 +1426,18 @@ class ConnectionManager(
     fun sendRaw(actionJson: String) { sendAction(actionJson) }
     fun askAi(question: String) { ai().askText(question) }
 
-    private fun safeVolume(v: Int): String? = try { SystemSettings.setVolume(v) } catch (e: Exception) { null }
-    private fun safeBrightness(v: Int): String? = try { SystemSettings.setBrightness(v) } catch (e: Exception) { null }
-    private fun safeToggleWifi(on: Boolean): String? = try { SystemSettings.toggleWifi(on) } catch (e: Exception) { null }
-    private fun safeStandby(p: Int): String? = try { SystemSettings.setStandbyPosition(p) } catch (e: Exception) { null }
-    private fun safeZen(on: Boolean): String? = try { SystemSettings.setZenMode(on) } catch (e: Exception) { null }
-    private fun safeAir(on: Boolean): String? = try { SystemSettings.setAirMode(on) } catch (e: Exception) { null }
-    private fun safeWear(on: Boolean): String? = try { SystemSettings.setWearDetection(on) } catch (e: Exception) { null }
-    private fun safeMusicTp(on: Boolean): String? = try { SystemSettings.setMusicTpControl(on) } catch (e: Exception) { null }
-    private fun safeScreenOff(s: Int): String? = try { SystemSettings.setScreenOffTime(s) } catch (e: Exception) { null }
-    private fun safeDeviceName(n: String): String? = try { SystemSettings.setDeviceName(n) } catch (e: Exception) { null }
-    private fun safeLanguage(l: String, c: String): String? = try { SystemSettings.setLanguage(l, c) } catch (e: Exception) { null }
-    private fun safeClockSync(): String? = try { ClockSync.build() } catch (e: Exception) { null }
+    private fun safeVolume(v: Int): String? = attempt("SystemSettings.setVolume") { SystemSettings.setVolume(v) }
+    private fun safeBrightness(v: Int): String? = attempt("SystemSettings.setBrightness") { SystemSettings.setBrightness(v) }
+    private fun safeToggleWifi(on: Boolean): String? = attempt("SystemSettings.toggleWifi") { SystemSettings.toggleWifi(on) }
+    private fun safeStandby(p: Int): String? = attempt("SystemSettings.setStandbyPosition") { SystemSettings.setStandbyPosition(p) }
+    private fun safeZen(on: Boolean): String? = attempt("SystemSettings.setZenMode") { SystemSettings.setZenMode(on) }
+    private fun safeAir(on: Boolean): String? = attempt("SystemSettings.setAirMode") { SystemSettings.setAirMode(on) }
+    private fun safeWear(on: Boolean): String? = attempt("SystemSettings.setWearDetection") { SystemSettings.setWearDetection(on) }
+    private fun safeMusicTp(on: Boolean): String? = attempt("SystemSettings.setMusicTpControl") { SystemSettings.setMusicTpControl(on) }
+    private fun safeScreenOff(s: Int): String? = attempt("SystemSettings.setScreenOffTime") { SystemSettings.setScreenOffTime(s) }
+    private fun safeDeviceName(n: String): String? = attempt("SystemSettings.setDeviceName") { SystemSettings.setDeviceName(n) }
+    private fun safeLanguage(l: String, c: String): String? = attempt("SystemSettings.setLanguage") { SystemSettings.setLanguage(l, c) }
+    private fun safeClockSync(): String? = attempt("ClockSync.build") { ClockSync.build() }
 
     private fun safeSend(actionJson: String?) {
         if (actionJson != null) sendAction(actionJson)
@@ -1357,22 +1549,34 @@ class ConnectionManager(
         return if (transport != null) transport.isConnected else (ble?.isReady == true)
     }
 
+    private fun toDeviceOrPermissionError(why: String): AppError {
+        val lower = why.lowercase(Locale.US)
+        return if (lower.contains("permis") || lower.contains("permission")) {
+            AppError.Permission(null, null)
+        } else {
+            AppError.Device(why)
+        }
+    }
+
     private fun fail(why: String) {
         if (userStopped || !Prefs.autoReconnectEnabled(context)) {
             LogBus.log("$why (stopped by user)")
             cancelReconnect()
             teardown()
+            clearLastError()
             state = ConnectionState.IDLE
             return
         }
-        LogBus.warn(why)
+        val err = toDeviceOrPermissionError(why).report("ConnectionManager")
+        publishError(err)
         teardown()
         state = ConnectionState.FAILED
         scheduleReconnect("connection failed")
     }
 
     private fun failHard(why: String) {
-        LogBus.warn(why)
+        val err = toDeviceOrPermissionError(why).report("ConnectionManager")
+        publishError(err)
         cancelReconnect()
         teardown()
         state = ConnectionState.FAILED
@@ -1387,13 +1591,29 @@ class ConnectionManager(
         private const val RELAY_ESTABLISH_TIMEOUT_MS = 10000L
         private const val RECONNECT_BASE_MS = 2000L
         private const val RECONNECT_MAX_MS = 60000L
-        /** After this many fast attempts (about 4 min), retry every SLOW_RECONNECT_MS instead of every minute. */
+        /** Tras MAX_FAST_RECONNECT_ATTEMPTS (~4 min), usa scan BLE pasivo sin sondeo periódico activo. */
         private const val MAX_FAST_RECONNECT_ATTEMPTS = 8
-        private const val SLOW_RECONNECT_MS = 900000L
+        private const val SLOW_RECONNECT_MS = 1800000L
+        private const val BLE_IDLE_SETTLE_MS = 6000L
+        private const val BLE_POST_INTERACTION_SETTLE_MS = 1500L
+        private const val AUDIO_CONNECT_DELAY_MS = 1200L
         /** Same notification text inside this window is sent once. Matches the mirror's own 3 s dedupe. */
         private const val NOTIFICATION_DEDUPE_MS = 3000L
+        private const val PASSIVE_SCAN_REQUEST_CODE = 8842
 
         private val AUDIO_MARKER = "\"code\":109".toByteArray(StandardCharsets.US_ASCII)
+
+        fun shouldScheduleSlowPoll(passiveScanActive: Boolean): Boolean = !passiveScanActive
+
+        fun selectInitialSessionPriority(highPerfActive: Boolean): Int {
+            return if (highPerfActive) {
+                BluetoothGatt.CONNECTION_PRIORITY_HIGH
+            } else {
+                BluetoothGatt.CONNECTION_PRIORITY_BALANCED
+            }
+        }
+
+        fun shouldForceRelayOnSessionReady(relayFeatureActive: Boolean): Boolean = relayFeatureActive
 
         private fun deriveSession(id: ByteArray): String {
             val v = ((id[id.size - 2].toInt() and 0xFF) shl 8) or (id[id.size - 1].toInt() and 0xFF)

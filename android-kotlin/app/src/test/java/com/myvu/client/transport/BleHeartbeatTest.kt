@@ -2,6 +2,7 @@ package com.myvu.client.transport
 
 import com.myvu.client.transport.ble.BleHeartbeat
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -55,5 +56,21 @@ class BleHeartbeatTest {
         assertEquals(25000L, heartbeat.interval)
         assertTrue(scheduler.callbackRemoved)
         assertEquals(25000L, scheduler.lastDelayMs)
+    }
+
+    @Test
+    fun heartbeatStopsWhenLinkBecomesInactive() {
+        val scheduler = MockScheduler()
+        val timeProvider = MockTimeProvider(1000L)
+        var linkActive = true
+        val heartbeat = BleHeartbeat(null, null, scheduler, timeProvider) { linkActive }
+
+        heartbeat.start()
+        assertTrue(heartbeat.isRunning)
+
+        linkActive = false
+        scheduler.lastRunnable?.run()
+
+        assertFalse(heartbeat.isRunning)
     }
 }

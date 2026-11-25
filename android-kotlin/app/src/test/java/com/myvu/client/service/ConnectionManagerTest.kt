@@ -1,5 +1,6 @@
 package com.myvu.client.service
 
+import android.bluetooth.BluetoothGatt
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -7,6 +8,8 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -167,5 +170,28 @@ class ConnectionManagerTest {
 
         assertEquals(listOf("BLE"), sentTransports)
     }
-}
 
+    @Test
+    fun passiveScanSuppressesActiveSlowPoll() {
+        assertFalse(ConnectionManager.shouldScheduleSlowPoll(passiveScanActive = true))
+        assertTrue(ConnectionManager.shouldScheduleSlowPoll(passiveScanActive = false))
+    }
+
+    @Test
+    fun postSessionUsesBalancedBeforeIdleLowPowerSettle() {
+        assertEquals(
+            BluetoothGatt.CONNECTION_PRIORITY_BALANCED,
+            ConnectionManager.selectInitialSessionPriority(highPerfActive = false)
+        )
+        assertEquals(
+            BluetoothGatt.CONNECTION_PRIORITY_HIGH,
+            ConnectionManager.selectInitialSessionPriority(highPerfActive = true)
+        )
+    }
+
+    @Test
+    fun sessionReadyDoesNotForceIdleRelayWhenFeatureInactive() {
+        assertFalse(ConnectionManager.shouldForceRelayOnSessionReady(relayFeatureActive = false))
+        assertTrue(ConnectionManager.shouldForceRelayOnSessionReady(relayFeatureActive = true))
+    }
+}

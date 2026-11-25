@@ -4,6 +4,7 @@ import android.os.Bundle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,6 +18,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -63,6 +65,16 @@ class AiSettingsActivity : AppCompatActivity() {
 
 private val RESPONSE_MODES = listOf(AiResponseMode.VOICE_AND_VISUAL, AiResponseMode.VOICE_ONLY, AiResponseMode.VISUAL_ONLY)
 
+private data class LocaleOption(val localeTag: String, val currencyCode: String, val label: String)
+
+private val LOCALE_OPTIONS = listOf(
+    LocaleOption("es-CO", "COP", "Colombia (es-CO · COP)"),
+    LocaleOption("es-MX", "MXN", "México (es-MX · MXN)"),
+    LocaleOption("es-ES", "EUR", "España (es-ES · EUR)"),
+    LocaleOption("es-AR", "ARS", "Argentina (es-AR · ARS)"),
+    LocaleOption("en-US", "USD", "Estados Unidos (en-US · USD)")
+)
+
 private fun AiResponseMode.label() = when (this) {
     AiResponseMode.VOICE_AND_VISUAL -> "Voz y pantalla"
     AiResponseMode.VOICE_ONLY -> "Solo voz"
@@ -76,6 +88,10 @@ private fun AiSettingsScreen(onBack: () -> Unit) {
     var provider by remember { mutableStateOf(AiProvider.fromId(Prefs.aiProvider(ctx))) }
     var persona by remember { mutableStateOf(Persona.fromId(Prefs.persona(ctx))) }
     var mode by remember { mutableStateOf(AiResponseMode.fromId(Prefs.aiResponseMode(ctx))) }
+    var localeOption by remember {
+        val currentTag = Prefs.userLocaleTag(ctx)
+        mutableStateOf(LOCALE_OPTIONS.find { it.localeTag.equals(currentTag, ignoreCase = true) } ?: LOCALE_OPTIONS.first())
+    }
     var proactive by remember { mutableStateOf(Prefs.proactiveHudEnabled(ctx)) }
     var confirmActions by remember { mutableStateOf(Prefs.actionPolicy(ctx) != ActionPolicy.ALLOW_ALL) }
     var askDisableConfirm by remember { mutableStateOf(false) }
@@ -106,6 +122,12 @@ private fun AiSettingsScreen(onBack: () -> Unit) {
                 ChoiceRow("Entrega", RESPONSE_MODES, mode, { it.label() }) {
                     mode = it
                     Prefs.setAiResponseMode(ctx, it.id)
+                }
+                RowDivider()
+                ChoiceRow("Región y moneda", LOCALE_OPTIONS, localeOption, { it.label }) {
+                    localeOption = it
+                    Prefs.setUserLocaleTag(ctx, it.localeTag)
+                    Prefs.setUserCurrencyCode(ctx, it.currencyCode)
                 }
             }
 
@@ -179,6 +201,24 @@ private fun ProviderFields(provider: AiProvider, advanced: Boolean) {
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
+        if (provider.suggestedModels.isNotEmpty()) {
+            val activeModel = model.ifBlank { provider.defaultModel }
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                provider.suggestedModels.forEach { candidate ->
+                    FilterChip(
+                        selected = activeModel == candidate,
+                        onClick = {
+                            model = candidate
+                            Prefs.setAiModel(ctx, provider.id, candidate)
+                        },
+                        label = { Text(candidate) }
+                    )
+                }
+            }
+        }
         if (showEndpoint) {
             OutlinedTextField(
                 value = endpoint,

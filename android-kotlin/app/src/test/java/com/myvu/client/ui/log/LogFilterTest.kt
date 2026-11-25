@@ -27,6 +27,30 @@ class LogFilterTest {
         assertEquals(4, LogFilter(LogPreset.ALL).apply(entries).size)
     }
 
+    @Test fun splitSourceAndLevelFiltersCombineIndependently() {
+        val filter = LogFilter(sourceFilter = LogSourceFilter.GLASSES, levelFilter = LogLevelFilter.ERROR)
+        assertTrue(filter.isActive)
+        val filtered = filter.apply(entries)
+        assertEquals(1, filtered.size)
+        assertEquals(DeviceSource.GLASSES, filtered.first().source)
+
+        assertTrue(LogFilter(sourceFilter = LogSourceFilter.AI, levelFilter = LogLevelFilter.ERROR).apply(entries).isEmpty())
+    }
+
+    @Test fun countsBySourceAndLevelReportAccurateTotals() {
+        val bySrc = countsBySource(entries)
+        assertEquals(4, bySrc[LogSourceFilter.ALL])
+        assertEquals(1, bySrc[LogSourceFilter.GLASSES])
+        assertEquals(1, bySrc[LogSourceFilter.BLUETOOTH])
+        assertEquals(1, bySrc[LogSourceFilter.AI])
+
+        val byLvl = countsByLevel(entries)
+        assertEquals(4, byLvl[LogLevelFilter.ALL])
+        assertEquals(1, byLvl[LogLevelFilter.ERROR])
+        assertEquals(1, byLvl[LogLevelFilter.WARN])
+        assertEquals(2, byLvl[LogLevelFilter.INFO])
+    }
+
     @Test fun querySearchesMessageTagAndDeviceCaseInsensitive() {
         assertEquals(1, LogFilter(query = "ble").apply(entries).size)
         assertEquals(1, LogFilter(query = "SONY").apply(entries).size)
