@@ -706,6 +706,22 @@ class ConnectionManager(
         reconnectAttempt = 0
     }
 
+    /**
+     * Android avisó de un enlace ACL con [mac]. Si son las gafas objetivo y hay un reintento pendiente
+     * (típicamente el de 10 min tras mucho tiempo ausentes), conecta ya en vez de esperar el temporizador:
+     * permite espaciar mucho los reintentos sin perder reacción cuando las gafas se encienden.
+     */
+    fun onDeviceAclConnected(mac: String) {
+        conn.post {
+            if (userStopped || !Prefs.autoReconnectEnabled(context)) return@post
+            if (reconnectAttempt == 0 || state == ConnectionState.READY) return@post
+            if (!mac.equals(targetMac, ignoreCase = true)) return@post
+            LogBus.bluetooth("ACL up for target while reconnect pending -> retrying now")
+            conn.removeCallbacks(reconnectRunnable)
+            reconnectRunnable.run()
+        }
+    }
+
 
     // ------------------------------------------------------- BLE session
 
@@ -1373,7 +1389,7 @@ class ConnectionManager(
         private const val RECONNECT_MAX_MS = 60000L
         /** After this many fast attempts (about 4 min), retry every SLOW_RECONNECT_MS instead of every minute. */
         private const val MAX_FAST_RECONNECT_ATTEMPTS = 8
-        private const val SLOW_RECONNECT_MS = 600000L
+        private const val SLOW_RECONNECT_MS = 900000L
         /** Same notification text inside this window is sent once. Matches the mirror's own 3 s dedupe. */
         private const val NOTIFICATION_DEDUPE_MS = 3000L
 

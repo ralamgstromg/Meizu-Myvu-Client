@@ -77,6 +77,7 @@ class BluetoothDeviceManager private constructor(private val context: Context) {
                         LogBus.log("BluetoothDeviceManager -> Device connected: ${device.name ?: "Unknown"} (${device.address})")
                         val battery = readDeviceBattery(device)
                         handleDeviceConnectionChanged(device, true, battery)
+                        MyvuService.activeConnection()?.onDeviceAclConnected(device.address)
                     }
                 }
                 BluetoothDevice.ACTION_ACL_DISCONNECTED -> {

@@ -9,7 +9,7 @@ enum class AiProvider(
     @JvmField val console: String,
     @JvmField val defaultModel: String
 ) {
-    CLAUDE("claude", "Claude (Anthropic)", "console.anthropic.com", "claude-3-5-haiku-20241022"),
+    CLAUDE("claude", "Claude (Anthropic)", "console.anthropic.com", "claude-haiku-5-5"),
     OPENAI("openai", "ChatGPT (OpenAI)", "platform.openai.com", "gpt-4o-mini"),
     GROQ("groq", "Groq (Ultra-Fast)", "console.groq.com", "llama-3.3-70b-versatile"),
     NVIDIA("nvidia", "NVIDIA NIM (Free Credits)", "build.nvidia.com", "meta/llama-3.3-70b-instruct"),
@@ -54,7 +54,7 @@ enum class AiProvider(
             for (p in values()) {
                 if (p.id == id) return p
             }
-            return OPENAI
+            return CLAUDE // mismo valor por defecto que Prefs.aiProvider
         }
     }
 }

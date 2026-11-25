@@ -27,6 +27,18 @@ class MultimodalAiClientTest {
     }
 
     @Test
+    fun blankModelFallsBackToProviderDefaultModel() {
+        val client = ClaudeClient("sk-test-claude", "", "System prompt")
+        val root = JSONObject(client.buildBodyWithImage("hola", byteArrayOf(1), "image/png"))
+        assertEquals(AiProvider.CLAUDE.defaultModel, root.getString("model"))
+    }
+
+    @Test
+    fun unknownProviderIdFallsBackToClaude() {
+        assertEquals(AiProvider.CLAUDE, AiProvider.fromId("desconocido"))
+    }
+
+    @Test
     fun testClaudeMultimodalBodyConstruction() {
         val client = ClaudeClient("sk-test-claude", "claude-3-5-haiku-20241022", "System prompt")
         val imageDummy = byteArrayOf(10, 20, 30)

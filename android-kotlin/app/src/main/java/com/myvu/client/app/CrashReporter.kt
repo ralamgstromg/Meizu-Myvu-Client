@@ -3,6 +3,7 @@ package com.myvu.client.app
 import android.content.Context
 import android.content.Intent
 import android.os.Looper
+import com.myvu.client.BuildConfig
 import com.myvu.client.core.LogBus
 import java.io.File
 import java.io.FileWriter
@@ -65,6 +66,12 @@ object CrashReporter {
                     saveCrashReportToFile(appCtx, crashLog)
                 }
 
+                // Builds debug: nunca absorber ni "rescatar"; el fallo debe verse completo (logcat + crash_log).
+                if (BuildConfig.DEBUG) {
+                    defaultHandler?.uncaughtException(thread, throwable)
+                    return@setDefaultUncaughtExceptionHandler
+                }
+
                 // If exception occurs on a background worker or async coroutine, absorb safely
                 if (!isMain && appCtx != null) {
                     LogBus.warn("CrashReporter: Safely absorbed crash on background thread '${thread.name}' to preserve app stability")
@@ -88,7 +95,6 @@ object CrashReporter {
                         }
                         appCtx.startActivity(rescueIntent)
                         android.os.Process.killProcess(android.os.Process.myPid())
-                        System.exit(10)
                         return@setDefaultUncaughtExceptionHandler
                     } catch (e: Exception) {
                         LogBus.error("CrashReporter: Failed graceful restart", e)

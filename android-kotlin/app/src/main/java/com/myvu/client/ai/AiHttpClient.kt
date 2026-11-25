@@ -23,7 +23,7 @@ abstract class AiHttpClient @JvmOverloads constructor(
     protected val ignoreSsl: Boolean = false
 ) : AiClient {
 
-    protected val model: String = if (model.isNullOrBlank()) provider.displayName else model.trim()
+    protected val model: String = if (model.isNullOrBlank()) provider.defaultModel.ifBlank { provider.displayName } else model.trim()
     protected val systemPrompt: String = if (systemPrompt.isNullOrBlank()) AiClient.DEFAULT_SYSTEM_PROMPT else systemPrompt.trim()
 
     override fun isConfigured(): Boolean {
