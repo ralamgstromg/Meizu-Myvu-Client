@@ -131,6 +131,9 @@ class SettingsActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         com.myvu.client.core.LockScreenHelper.setupShowWhenLocked(this)
         setContentView(R.layout.activity_settings)
+        // La configuración de IA vive ahora en AiSettingsActivity (Compose); la tarjeta antigua queda oculta
+        // solo porque el resto de esta pantalla aún enlaza sus vistas.
+        findViewById<View>(R.id.cardAiProvider)?.visibility = View.GONE
         com.myvu.client.core.EdgeToEdgeHelper.padSystemBars(this)
         bindViews()
         configureProviderSelectors()

@@ -5,43 +5,66 @@ import android.os.Bundle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import android.widget.LinearLayout
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.ViewCompositionStrategy
+import androidx.compose.ui.unit.dp
 import androidx.fragment.app.Fragment
-import com.google.android.material.button.MaterialButton
-import com.myvu.client.R
 import com.myvu.client.ui.ActivityLogActivity
+import com.myvu.client.ui.AiSettingsActivity
 import com.myvu.client.ui.DevicesActivity
 import com.myvu.client.ui.GlassesSettingsActivity
 import com.myvu.client.ui.HeadphoneSettingsActivity
 import com.myvu.client.ui.NotificationAppsActivity
 import com.myvu.client.ui.PermissionsActivity
 import com.myvu.client.ui.SettingsActivity
+import com.myvu.client.ui.components.NavRow
+import com.myvu.client.ui.components.RowDivider
+import com.myvu.client.ui.components.SettingsSection
+import com.myvu.client.ui.theme.MyvuTheme
 
-/** "Ajustes": one place for devices, AI, voice, notifications, permissions, logs and backup. */
+/** "Ajustes": cuatro grupos (dispositivos, asistente, notificaciones, sistema) en vez de una lista plana. */
 class MoreFragment : Fragment() {
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View =
-        inflater.inflate(R.layout.fragment_more, container, false)
+        ComposeView(requireContext()).apply {
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
+            setContent { MyvuTheme { MoreScreen() } }
+        }
+}
 
-    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
-        val list: LinearLayout = view.findViewById(R.id.listMore)
-        val entries = listOf(
-            "🔗 Dispositivos y conexión" to DevicesActivity::class.java,
-            "👓 Gafas: HUD, gestos y respuestas" to GlassesSettingsActivity::class.java,
-            "🎧 Audífonos: toques y lectura" to HeadphoneSettingsActivity::class.java,
-            "🧠 IA, voz, notificaciones y respaldo" to SettingsActivity::class.java,
-            "🔔 Apps que notifican a las gafas" to NotificationAppsActivity::class.java,
-            "🛡️ Permisos" to PermissionsActivity::class.java,
-            "📋 Registro de actividad" to ActivityLogActivity::class.java
-        )
-        entries.forEach { (label, target) ->
-            list.addView(MaterialButton(requireContext(), null, com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
-                text = label
-                textAlignment = View.TEXT_ALIGNMENT_VIEW_START
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
-                    .apply { topMargin = (8 * resources.displayMetrics.density).toInt() }
-                setOnClickListener { startActivity(Intent(requireContext(), target)) }
-            })
+@Composable
+private fun MoreScreen() {
+    val ctx = LocalContext.current
+    fun open(target: Class<*>) = ctx.startActivity(Intent(ctx, target))
+
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 8.dp)) {
+        SettingsSection("Dispositivos") {
+            NavRow("Mis dispositivos", "Conectar, emparejar y ver batería") { open(DevicesActivity::class.java) }
+            RowDivider()
+            NavRow("Gafas", "Pantalla, gestos y respuestas") { open(GlassesSettingsActivity::class.java) }
+            RowDivider()
+            NavRow("Audífonos", "Toques y lectura de notificaciones") { open(HeadphoneSettingsActivity::class.java) }
+        }
+        SettingsSection("Asistente") {
+            NavRow("Asistente de IA", "Servicio, personalidad y acciones automáticas") { open(AiSettingsActivity::class.java) }
+            RowDivider()
+            NavRow("Voz, clima, respaldo y perfil") { open(SettingsActivity::class.java) }
+        }
+        SettingsSection("Notificaciones") {
+            NavRow("Apps que avisan a las gafas") { open(NotificationAppsActivity::class.java) }
+        }
+        SettingsSection("Sistema") {
+            NavRow("Permisos") { open(PermissionsActivity::class.java) }
+            RowDivider()
+            NavRow("Registro de actividad", "Para diagnosticar problemas") { open(ActivityLogActivity::class.java) }
         }
     }
 }

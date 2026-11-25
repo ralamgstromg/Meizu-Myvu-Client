@@ -139,6 +139,10 @@
             android:exported="false" />
 
         <activity
+            android:name=".ui.AiSettingsActivity"
+            android:exported="false" />
+
+        <activity
             android:name=".ui.HeadphoneSettingsActivity"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize"
             android:exported="false" />

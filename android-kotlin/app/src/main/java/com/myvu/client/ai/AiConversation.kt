@@ -502,6 +502,8 @@ class AiConversation(
         }, CAPTION_WORD_MS)
     }
 
+    private val memory = ConversationMemory()
+
     private fun buildContextPayload(): String {
         val locale = Locale.getDefault()
         val sdf = SimpleDateFormat("EEEE, d 'de' MMMM 'de' yyyy, HH:mm", locale)
@@ -524,12 +526,15 @@ class AiConversation(
             }
 
         val fullContext = runBlocking { UserProfileAnalyzer.getInstance(context).buildFullPromptContext(recentLimit = 5) }
-        return fullContext + "[Contexto del Sistema: $currentDateTime | $batteryInfo | Próximos recordatorios: ${upcoming.ifEmpty { "Ninguno" }}]\n"
+        return fullContext + memory.render() + "[Contexto del Sistema: $currentDateTime | $batteryInfo | Próximos recordatorios: ${upcoming.ifEmpty { "Ninguno" }}]\n"
     }
 
     private val voiceRouter: VoiceActionRouter = VoiceActionRouter(context, actionExecutor)
 
+    @Volatile private var lastQuestion: String = ""
+
     private fun askAi(question: String) {
+        lastQuestion = question
         UserProfileAnalyzer.getInstance(context).recordMessage(
             sessionId = sessionId,
             direction = "USER",
@@ -778,6 +783,10 @@ class AiConversation(
     private fun deliverFinal(answer: String, source: AiResponse.Source) {
         if (!active) return
         LogBus.log("AI_ACTION_PROCESSED sessionId=$sessionId source=$source answerLength=${answer.length}")
+        if (source == AiResponse.Source.AI) {
+            memory.addUser(lastQuestion)
+            memory.addAssistant(answer)
+        }
         UserProfileAnalyzer.getInstance(context).recordMessage(
             sessionId = sessionId,
             direction = "AI",

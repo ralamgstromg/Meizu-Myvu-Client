@@ -407,6 +407,23 @@ object Prefs {
     }
 
     @JvmStatic
+    fun persona(c: Context): String = prefs(c).getString("ai_persona", "aura") ?: "aura"
+
+    @JvmStatic
+    fun setPersona(c: Context, id: String) {
+        prefs(c).edit().putString("ai_persona", id).apply()
+    }
+
+    /** Tarjetas proactivas en el HUD (agenda próxima, batería baja...). Opt-in: por defecto apagado. */
+    @JvmStatic
+    fun proactiveHudEnabled(c: Context): Boolean = prefs(c).getBoolean("proactive_hud_enabled", false)
+
+    @JvmStatic
+    fun setProactiveHudEnabled(c: Context, enabled: Boolean) {
+        prefs(c).edit().putBoolean("proactive_hud_enabled", enabled).apply()
+    }
+
+    @JvmStatic
     fun systemPrompt(c: Context): String {
         val stored = prefs(c).getString("custom_system_prompt", null) ?: prefs(c).getString(KEY_SYSTEM_PROMPT, null)
         val template = stored?.ifBlank { null } ?: com.myvu.client.ai.AiClient.DEFAULT_SYSTEM_PROMPT
@@ -419,7 +436,8 @@ object Prefs {
         val tz = TimeZone.getDefault()
         val tzName = tz.id
 
-        return template
+        val personaStyle = com.myvu.client.ai.Persona.fromId(persona(c)).styleInstruction
+        return (if (personaStyle.isBlank()) template else template.trimEnd() + "\n\n" + personaStyle)
             .replace("{COUNTRY}", country)
             .replace("{CURRENCY_CODE}", currencyCode)
             .replace("{CURRENCY_SYMBOL}", currencySymbol)

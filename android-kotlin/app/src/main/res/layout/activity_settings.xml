@@ -269,6 +269,7 @@
 
             <!-- ===== AI provider ===== -->
             <com.google.android.material.card.MaterialCardView
+                android:id="@+id/cardAiProvider"
                 style="@style/Card.Myvu"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content">
