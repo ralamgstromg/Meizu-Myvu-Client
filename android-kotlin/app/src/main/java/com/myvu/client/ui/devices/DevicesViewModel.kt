@@ -1,0 +1,127 @@
+package com.myvu.client.ui.devices
+
+import android.app.Application
+import android.bluetooth.BluetoothManager
+import android.content.Intent
+import android.content.pm.PackageManager
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.myvu.client.core.LogBus
+import com.myvu.client.core.TotalDisconnectHelper
+import com.myvu.client.data.BluetoothDeviceEntity
+import com.myvu.client.data.BluetoothDeviceType
+import com.myvu.client.service.BluetoothDeviceManager
+import com.myvu.client.service.MyvuService
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+data class BluetoothStatus(val missingPermissions: List<String> = emptyList(), val enabled: Boolean = true) {
+    val ready: Boolean get() = missingPermissions.isEmpty() && enabled
+}
+
+/** Estado y acciones de la lista de dispositivos; lo comparten la pantalla completa y el panel inferior. */
+class DevicesViewModel(app: Application) : AndroidViewModel(app) {
+
+    private val mgr = BluetoothDeviceManager.getInstance(app)
+
+    private val _status = MutableStateFlow(BluetoothStatus())
+    val status: StateFlow<BluetoothStatus> = _status
+
+    val rows: StateFlow<List<DeviceRow>> =
+        combine(mgr.getAllDevicesFlow(), mgr.unbondedDiscoveredDevices, mgr.isScanning) { paired, nearby, scanning ->
+            DeviceRules.buildRows(paired, nearby, scanning)
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DeviceRules.buildRows(emptyList(), emptyList(), false))
+
+    val scanning: StateFlow<Boolean> = mgr.isScanning
+
+    private val _messages = MutableSharedFlow<String>(extraBufferCapacity = 8)
+    val messages: SharedFlow<String> = _messages.asSharedFlow()
+
+    private fun say(text: String) { _messages.tryEmit(text) }
+
+    /** Releer permisos y estado del adaptador (al abrir, al volver y tras los diálogos del sistema). */
+    fun refreshStatus() {
+        val app = getApplication<Application>()
+        val missing = DeviceRules.requiredPermissions()
+            .filter { ContextCompat.checkSelfPermission(app, it) != PackageManager.PERMISSION_GRANTED }
+        val enabled = app.getSystemService(BluetoothManager::class.java)?.adapter?.isEnabled == true
+        _status.value = BluetoothStatus(missing, enabled)
+        if (_status.value.ready) mgr.syncPairedDevices()
+    }
+
+    fun toggleScan() {
+        if (mgr.isScanning.value) {
+            mgr.stopScanning()
+        } else {
+            mgr.startScanning()
+            if (!mgr.isScanning.value) say("No se pudo iniciar la búsqueda")
+        }
+    }
+
+    /** La búsqueda agota el radio: se detiene al salir de la pantalla. */
+    fun stopScanIfRunning() { if (mgr.isScanning.value) mgr.stopScanning() }
+
+    fun onBondResult(bonded: Boolean, failedWhileBonding: Boolean) {
+        when {
+            bonded -> { say("Dispositivo emparejado"); mgr.syncPairedDevices() }
+            failedWhileBonding -> say("No se pudo emparejar el dispositivo")
+        }
+    }
+
+    fun connect(d: BluetoothDeviceEntity) {
+        val app = getApplication<Application>()
+        when (DeviceRules.connectPath(DeviceRules.typeOf(d))) {
+            ConnectPath.GLASSES_SERVICE -> {
+                val intent = Intent(app, MyvuService::class.java)
+                    .setAction(MyvuService.ACTION_START)
+                    .putExtra(MyvuService.EXTRA_MAC, d.macAddress)
+                ContextCompat.startForegroundService(app, intent)
+                say("Conectando con ${d.name}…")
+            }
+            ConnectPath.AUDIO_PROFILE -> viewModelScope.launch {
+                mgr.connectDeviceWithCleanSwitch(d) { ok -> say(if (ok) "Conectado a ${d.name}" else "No se pudo conectar a ${d.name}") }
+            }
+        }
+    }
+
+    fun disconnect(d: BluetoothDeviceEntity) {
+        val app = getApplication<Application>()
+        when (DeviceRules.connectPath(DeviceRules.typeOf(d))) {
+            ConnectPath.GLASSES_SERVICE ->
+                ContextCompat.startForegroundService(app, Intent(app, MyvuService::class.java).setAction(MyvuService.ACTION_STOP))
+            ConnectPath.AUDIO_PROFILE -> {
+                mgr.disconnectAudioDevice(d.macAddress)
+                say("Desconectado de ${d.name}")
+            }
+        }
+    }
+
+    fun pair(d: BluetoothDeviceEntity) {
+        if (DeviceRules.nearbyTapConnects(DeviceRules.typeOf(d))) connect(d)
+        else say(if (mgr.pairDevice(d.macAddress)) "Emparejando…" else "No se pudo iniciar el emparejamiento")
+    }
+
+    fun makePrimary(d: BluetoothDeviceEntity) {
+        viewModelScope.launch { mgr.setPrimaryDevice(d.macAddress); say("${d.name} es el principal") }
+    }
+
+    fun forget(d: BluetoothDeviceEntity) {
+        val removed = mgr.unpairDevice(d.macAddress)
+        LogBus.bluetooth("Forget ${d.macAddress}: $removed")
+        say(if (removed) "Dispositivo olvidado" else "No se pudo olvidar el dispositivo")
+    }
+
+    fun disconnectAll() {
+        TotalDisconnectHelper.performTotalDisconnect(getApplication())
+    }
+
+    override fun onCleared() { stopScanIfRunning() }
+}
