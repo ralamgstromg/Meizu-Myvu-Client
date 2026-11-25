@@ -1,10 +1,6 @@
 package com.myvu.client.ui.home
 
 import android.content.Intent
-import android.os.Bundle
-import android.view.LayoutInflater
-import android.view.View
-import android.view.ViewGroup
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
@@ -12,11 +8,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.unit.dp
-import androidx.fragment.app.Fragment
 import com.myvu.client.ui.ActivityLogActivity
 import com.myvu.client.ui.AiSettingsActivity
 import com.myvu.client.ui.DevicesActivity
@@ -28,20 +21,10 @@ import com.myvu.client.ui.SettingsActivity
 import com.myvu.client.ui.components.NavRow
 import com.myvu.client.ui.components.RowDivider
 import com.myvu.client.ui.components.SettingsSection
-import com.myvu.client.ui.theme.MyvuTheme
 
-/** "Ajustes": cuatro grupos (dispositivos, asistente, notificaciones, sistema) en vez de una lista plana. */
-class MoreFragment : Fragment() {
-
-    override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View =
-        ComposeView(requireContext()).apply {
-            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnViewTreeLifecycleDestroyed)
-            setContent { MyvuTheme { MoreScreen() } }
-        }
-}
-
+/** Pestaña "Ajustes": cuatro grupos (dispositivos, asistente, notificaciones, sistema) en vez de una lista plana. */
 @Composable
-private fun MoreScreen() {
+fun MoreScreen() {
     val ctx = LocalContext.current
     fun open(target: Class<*>) = ctx.startActivity(Intent(ctx, target))
 

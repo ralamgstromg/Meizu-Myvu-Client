@@ -1,54 +1,70 @@
 package com.myvu.client.ui.home
 
+import android.content.Intent
 import android.os.Bundle
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
 import androidx.appcompat.app.AppCompatActivity
-import androidx.fragment.app.Fragment
-import com.google.android.material.bottomnavigation.BottomNavigationView
-import com.myvu.client.R
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import com.myvu.client.ui.PermissionsActivity
+import com.myvu.client.ui.theme.MyvuTheme
 
 /**
- * App entry point: four tabs (Hoy, Biblioteca, Agente, Ajustes). Feature screens
- * (chat, notes, recordings, devices, settings) are opened from the tabs.
+ * Entrada de la app: cuatro pestañas (Hoy, Biblioteca, Agente, Ajustes). El resto de pantallas
+ * (chat, notas, grabaciones, dispositivos, ajustes) se abren desde ellas.
  */
 class HomeActivity : AppCompatActivity() {
 
+    private val today: TodayViewModel by viewModels()
+    private val library: LibraryViewModel by viewModels()
+    private val agent: AgentViewModel by viewModels()
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.activity_home)
-        com.myvu.client.core.EdgeToEdgeHelper.padSystemBars(this)
-        val nav: BottomNavigationView = findViewById(R.id.homeBottomNav)
-        nav.setOnItemSelectedListener { item ->
-            show(
-                when (item.itemId) {
-                    R.id.navLibrary -> LibraryFragment()
-                    R.id.navAgent -> AgentFragment()
-                    R.id.navMore -> MoreFragment()
-                    else -> TodayFragment()
+        enableEdgeToEdge()
+        val initial = HomeTab.fromName(intent.getStringExtra(EXTRA_TAB))
+        setContent {
+            MyvuTheme {
+                var tab by rememberSaveable { mutableStateOf(initial) }
+                Scaffold(
+                    bottomBar = {
+                        NavigationBar {
+                            HomeTab.entries.forEach { t ->
+                                NavigationBarItem(selected = tab == t, onClick = { tab = t }, icon = { Text(t.icon) }, label = { Text(t.label) })
+                            }
+                        }
+                    }
+                ) { padding ->
+                    Box(Modifier.padding(padding)) {
+                        when (tab) {
+                            HomeTab.TODAY -> TodayScreen(today, onOpenAgent = { tab = HomeTab.AGENT })
+                            HomeTab.LIBRARY -> LibraryScreen(library)
+                            HomeTab.AGENT -> AgentScreen(agent)
+                            HomeTab.SETTINGS -> MoreScreen()
+                        }
+                    }
                 }
-            )
-            true
-        }
-        if (savedInstanceState == null) {
-            nav.selectedItemId = intent.getIntExtra(EXTRA_TAB, R.id.navToday)
-            // First launch: explain permissions in one place instead of a burst of system dialogs.
-            if (com.myvu.client.ui.PermissionsActivity.shouldShowOnFirstLaunch(this)) {
-                startActivity(android.content.Intent(this, com.myvu.client.ui.PermissionsActivity::class.java))
             }
         }
-    }
-
-    /** Switches tab from inside a fragment (e.g. "Rutinas" quick action). */
-    fun selectTab(itemId: Int) {
-        findViewById<BottomNavigationView>(R.id.homeBottomNav).selectedItemId = itemId
-    }
-
-    private fun show(fragment: Fragment) {
-        supportFragmentManager.beginTransaction()
-            .replace(R.id.homeContainer, fragment)
-            .commit()
+        // Primer arranque: explicar los permisos en un solo sitio en vez de una ráfaga de diálogos del sistema.
+        if (savedInstanceState == null && PermissionsActivity.shouldShowOnFirstLaunch(this)) {
+            startActivity(Intent(this, PermissionsActivity::class.java))
+        }
     }
 
     companion object {
+        /** Nombre de una [HomeTab] (p. ej. "AGENT"). */
         const val EXTRA_TAB = "EXTRA_TAB"
     }
 }
