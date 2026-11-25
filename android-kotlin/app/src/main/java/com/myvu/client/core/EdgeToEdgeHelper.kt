@@ -98,4 +98,21 @@ object EdgeToEdgeHelper {
             LogBus.error("EdgeToEdgeHelper: Error setting up edge to edge", e)
         }
     }
+
+    /**
+     * Edge-to-edge mínimo para pantallas sin barras propias: deja que el contenido dibuje bajo las
+     * barras del sistema (obligatorio con targetSdk 35+) pero con padding para no taparse.
+     */
+    fun padSystemBars(activity: Activity) {
+        val root = activity.findViewById<View>(android.R.id.content) ?: return
+        WindowCompat.setDecorFitsSystemWindows(activity.window, false)
+        ViewCompat.setOnApplyWindowInsetsListener(root) { v, windowInsets ->
+            val bars = windowInsets.getInsets(
+                WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout()
+            )
+            v.updatePadding(left = bars.left, top = bars.top, right = bars.right, bottom = bars.bottom)
+            WindowInsetsCompat.CONSUMED
+        }
+        ViewCompat.requestApplyInsets(root)
+    }
 }

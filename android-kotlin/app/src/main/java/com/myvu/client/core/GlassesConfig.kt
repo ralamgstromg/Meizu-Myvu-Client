@@ -22,7 +22,7 @@ object GlassesConfig {
     fun setBrightness(context: Context, brightness: Int) {
         val clamped = brightness.coerceIn(1, 5)
         Prefs.setBrightness(context, clamped)
-        invokeConnectionMethod("setBrightness", clamped)
+        withConnection { it.setBrightness(clamped) }
     }
 
     @JvmStatic
@@ -34,7 +34,7 @@ object GlassesConfig {
     fun setVolume(context: Context, volume: Int) {
         val clamped = volume.coerceIn(0, 15)
         Prefs.setVolume(context, clamped)
-        invokeConnectionMethod("setVolume", clamped)
+        withConnection { it.setVolume(clamped) }
     }
 
     @JvmStatic
@@ -46,7 +46,7 @@ object GlassesConfig {
     fun setStandbyPosition(context: Context, position: Int) {
         val clamped = position.coerceIn(0, 3)
         Prefs.setStandbyPosition(context, clamped)
-        invokeConnectionMethod("setStandbyPosition", clamped)
+        withConnection { it.setStandbyPosition(clamped) }
     }
 
     @JvmStatic
@@ -58,7 +58,7 @@ object GlassesConfig {
     fun setScreenOffTime(context: Context, seconds: Int) {
         val clamped = seconds.coerceIn(3, 60)
         Prefs.setScreenOffTime(context, clamped)
-        invokeConnectionMethod("setScreenOffTime", clamped)
+        withConnection { it.setScreenOffTime(clamped) }
     }
 
     @JvmStatic
@@ -72,15 +72,13 @@ object GlassesConfig {
         Prefs.setNotificationDuration(context, clamped)
     }
 
-    private fun invokeConnectionMethod(methodName: String, param: Int) {
+    private fun withConnection(block: (com.myvu.client.service.ConnectionManager) -> Unit) {
+        // Sin conexión activa no hay nada que enviar: el valor ya quedó en Prefs y se aplica al conectar.
+        val conn = com.myvu.client.service.MyvuService.activeConnection() ?: return
         try {
-            val serviceClazz = Class.forName("com.myvu.client.service.MyvuService")
-            val activeMethod = serviceClazz.getMethod("activeConnection")
-            val activeConn = activeMethod.invoke(null) ?: return
-            val connMethod = activeConn.javaClass.getMethod(methodName, Int::class.javaPrimitiveType)
-            connMethod.invoke(activeConn, param)
-        } catch (ignored: Throwable) {
-            // MyvuService / ConnectionManager may not be active or instantiated yet
+            block(conn)
+        } catch (e: Exception) {
+            LogBus.glasses("GlassesConfig: no se pudo aplicar ajuste: ${e.message}", android.util.Log.WARN)
         }
     }
 }

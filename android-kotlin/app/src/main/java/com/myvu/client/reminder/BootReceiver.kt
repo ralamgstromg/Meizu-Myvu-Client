@@ -16,8 +16,6 @@ class BootReceiver : BroadcastReceiver() {
 
         if (Intent.ACTION_BOOT_COMPLETED == action ||
             Intent.ACTION_MY_PACKAGE_REPLACED == action ||
-            Intent.ACTION_POWER_CONNECTED == action ||
-            Intent.ACTION_USER_PRESENT == action ||
             Intent.ACTION_TIME_CHANGED == action ||
             Intent.ACTION_TIMEZONE_CHANGED == action
         ) {

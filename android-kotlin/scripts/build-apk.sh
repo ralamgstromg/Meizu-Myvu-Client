@@ -52,7 +52,7 @@ find_jdk() {
     local candidates=()
     [ -n "${MYVU_JDK:-}" ] && candidates+=("$MYVU_JDK")
     [ -n "${JAVA_HOME:-}" ] && candidates+=("$JAVA_HOME")
-    candidates+=("/opt/jdk-25")
+    candidates+=("/opt/jdk-25" "/usr/lib/jvm/default")
     for d in "$HOME"/.jdks/*/; do [ -d "$d" ] && candidates+=("${d%/}"); done
     for c in "${candidates[@]}"; do
         local major

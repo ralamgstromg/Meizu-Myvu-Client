@@ -39,6 +39,7 @@ class NotificationAppsActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_notification_apps)
+        com.myvu.client.core.EdgeToEdgeHelper.padSystemBars(this)
 
         list = findViewById(R.id.rvApps)
         progress = findViewById(R.id.appsProgress)

@@ -75,6 +75,7 @@ class DevicesActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         binding = ActivityDevicesBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        com.myvu.client.core.EdgeToEdgeHelper.padSystemBars(this)
         mgr = BluetoothDeviceManager.getInstance(this)
 
         binding.btnBack.setOnClickListener { finish() }

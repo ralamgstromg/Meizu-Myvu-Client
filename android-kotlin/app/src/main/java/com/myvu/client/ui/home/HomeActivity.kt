@@ -15,6 +15,7 @@ class HomeActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_home)
+        com.myvu.client.core.EdgeToEdgeHelper.padSystemBars(this)
         val nav: BottomNavigationView = findViewById(R.id.homeBottomNav)
         nav.setOnItemSelectedListener { item ->
             show(

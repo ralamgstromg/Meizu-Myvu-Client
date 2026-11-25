@@ -23,11 +23,10 @@ class ServiceWatchdogReceiver : BroadcastReceiver() {
             cancelWatchdog(context)
             return
         }
-        LogBus.log("ServiceWatchdogReceiver -> Executing periodic keep-alive check...")
-        try {
+        // Servicio vivo: nada que hacer (evita reiniciar/relanzar sin necesidad y gasto de batería).
+        if (MyvuService.activeConnection() == null) {
+            LogBus.log("ServiceWatchdogReceiver -> Service not running, restarting")
             ServiceKeepAliveHelper.ensureServiceRunning(context)
-        } catch (e: Exception) {
-            LogBus.error("ServiceWatchdogReceiver -> Failed to ensure service running", e)
         }
         // Reschedule next watchdog interval only if auto-reconnect is still enabled
         if (com.myvu.client.core.Prefs.autoReconnectEnabled(context)) {

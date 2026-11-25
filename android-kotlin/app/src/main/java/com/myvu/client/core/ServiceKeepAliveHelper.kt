@@ -62,7 +62,16 @@ object ServiceKeepAliveHelper {
             ContextCompat.startForegroundService(context, intent)
             LogBus.log("ServiceKeepAliveHelper: Ensured MyvuService foreground service is active")
         } catch (e: Exception) {
-            LogBus.error("ServiceKeepAliveHelper: Failed to start foreground service", e)
+            // Android 12+: arrancar un FGS desde segundo plano (alarma inexacta, onTaskRemoved) puede
+            // lanzar ForegroundServiceStartNotAllowedException. Se reintentará en el próximo evento
+            // exento (abrir la app, arranque, conexión BT).
+            val restricted = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                e is android.app.ForegroundServiceStartNotAllowedException
+            if (restricted) {
+                LogBus.warn("ServiceKeepAliveHelper: FGS start blocked in background; will retry on next foreground event")
+            } else {
+                LogBus.error("ServiceKeepAliveHelper: Failed to start foreground service", e)
+            }
         }
     }
 }

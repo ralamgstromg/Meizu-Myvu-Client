@@ -131,6 +131,7 @@ class SettingsActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
         com.myvu.client.core.LockScreenHelper.setupShowWhenLocked(this)
         setContentView(R.layout.activity_settings)
+        com.myvu.client.core.EdgeToEdgeHelper.padSystemBars(this)
         bindViews()
         configureProviderSelectors()
         configureThemeSelector()

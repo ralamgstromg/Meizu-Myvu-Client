@@ -6,10 +6,11 @@ import android.util.Log
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
-import java.text.SimpleDateFormat
+import com.myvu.client.BuildConfig
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
 import java.util.ArrayDeque
 import java.util.ArrayList
-import java.util.Date
 import java.util.Deque
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
@@ -75,7 +76,8 @@ object LogBus {
     private val ENTRIES: Deque<LogEntry> = ArrayDeque(CAPACITY)
     private val LISTENERS = CopyOnWriteArrayList<Listener>()
     private val ENTRY_LISTENERS = CopyOnWriteArrayList<EntryListener>()
-    private val STAMP = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
+    private val STAMP = DateTimeFormatter.ofPattern("HH:mm:ss.SSS", Locale.US)
+    private val LOCK = Any()
     private var sequenceCounter = 0L
 
     private val _logFlow = MutableSharedFlow<LogMessage>(extraBufferCapacity = 64)
@@ -115,9 +117,10 @@ object LogBus {
         deviceName: String? = null
     ) {
         if (!isEnabled) return
-        androidLog(Log.INFO, tag, msg, null)
-        val finalSource = source ?: inferDeviceSource(msg, tag)
-        emit(Log.INFO, stamp() + "  " + msg, msg, null, finalSource, tag, deviceName)
+        val safe = redact(msg)
+        androidLog(Log.INFO, tag, safe, null)
+        val finalSource = source ?: inferDeviceSource(safe, tag)
+        emit(Log.INFO, stamp() + "  " + safe, safe, null, finalSource, tag, deviceName)
     }
 
     @JvmStatic
@@ -129,9 +132,10 @@ object LogBus {
         deviceName: String? = null
     ) {
         if (!isEnabled) return
-        androidLog(Log.WARN, tag, msg, null)
-        val finalSource = source ?: inferDeviceSource(msg, tag)
-        emit(Log.WARN, stamp() + "  !! " + msg, msg, null, finalSource, tag, deviceName)
+        val safe = redact(msg)
+        androidLog(Log.WARN, tag, safe, null)
+        val finalSource = source ?: inferDeviceSource(safe, tag)
+        emit(Log.WARN, stamp() + "  !! " + safe, safe, null, finalSource, tag, deviceName)
     }
 
     @JvmStatic
@@ -144,10 +148,11 @@ object LogBus {
         deviceName: String? = null
     ) {
         if (!isEnabled) return
-        androidLog(Log.ERROR, tag, msg, t)
-        val detail = if (t == null) msg else "$msg: ${t.javaClass.simpleName}: ${t.message}"
-        val finalSource = source ?: inferDeviceSource(msg, tag)
-        emit(Log.ERROR, stamp() + "  !! " + detail, msg, t, finalSource, tag, deviceName)
+        val safe = redact(msg)
+        androidLog(Log.ERROR, tag, safe, t)
+        val detail = if (t == null) safe else redact("$safe: ${t.javaClass.simpleName}: ${t.message}")
+        val finalSource = source ?: inferDeviceSource(safe, tag)
+        emit(Log.ERROR, stamp() + "  !! " + detail, safe, t, finalSource, tag, deviceName)
     }
 
     @JvmStatic
@@ -186,11 +191,11 @@ object LogBus {
         }
     }
 
-    /** Verbose frame-level detail: goes to logcat only, never the on-screen buffer. */
+    /** Detalle a nivel de trama: solo logcat y solo en builds debug (nunca en release ni en el buffer de pantalla). */
     @JvmStatic
     fun trace(msg: String) {
-        if (!isEnabled) return
-        androidLog(Log.DEBUG, TAG, msg, null)
+        if (!isEnabled || !BuildConfig.DEBUG) return
+        androidLog(Log.DEBUG, TAG, redact(msg), null)
     }
 
     // Whole-word patterns: substring matching made "ble" hit "available"/"unable" and the
@@ -230,10 +235,22 @@ object LogBus {
         }
     }
 
-    private fun stamp(): String {
-        synchronized(STAMP) {
-            return STAMP.format(Date())
-        }
+    private fun stamp(): String = STAMP.format(LocalTime.now())
+
+    // Redacción: nunca dejar credenciales ni PII en el buffer (visible en UI/exportable) ni en logcat.
+    private val SECRET_PATTERN = Regex(
+        "(?i)(bearer\\s+|api[_-]?key[\"'=:\\s]+|token[\"'=:\\s]+|authorization[\"'=:\\s]+|sk-|gsk_|nvapi-)[A-Za-z0-9._\\-]{8,}"
+    )
+    private val EMAIL_PATTERN = Regex("[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}")
+    private val MAC_PATTERN = Regex("(?i)\\b(?:[0-9a-f]{2}:){4}([0-9a-f]{2}:[0-9a-f]{2})\\b")
+
+    /** Oculta secretos y emails siempre; la MAC completa solo se conserva en builds debug. */
+    @JvmStatic
+    internal fun redact(msg: String): String {
+        var out = SECRET_PATTERN.replace(msg) { it.groupValues[1] + "***" }
+        out = EMAIL_PATTERN.replace(out, "***@***")
+        if (!BuildConfig.DEBUG) out = MAC_PATTERN.replace(out) { "**:**:**:**:" + it.groupValues[1] }
+        return out
     }
 
     private fun emit(
@@ -247,7 +264,7 @@ object LogBus {
     ) {
         val now = System.currentTimeMillis()
         val entry: LogEntry
-        synchronized(BUFFER) {
+        synchronized(LOCK) {
             sequenceCounter++
             entry = LogEntry(
                 id = sequenceCounter,
@@ -291,7 +308,7 @@ object LogBus {
     /** Returns the buffered history formatted lines so a newly attached screen can catch up. */
     @JvmStatic
     fun history(): List<String> {
-        synchronized(BUFFER) {
+        synchronized(LOCK) {
             return ArrayList(BUFFER)
         }
     }
@@ -299,7 +316,7 @@ object LogBus {
     /** Returns the structured history records. */
     @JvmStatic
     fun entries(): List<LogEntry> {
-        synchronized(ENTRIES) {
+        synchronized(LOCK) {
             return ArrayList(ENTRIES)
         }
     }
@@ -326,7 +343,7 @@ object LogBus {
 
     @JvmStatic
     fun clear() {
-        synchronized(BUFFER) {
+        synchronized(LOCK) {
             BUFFER.clear()
             ENTRIES.clear()
         }

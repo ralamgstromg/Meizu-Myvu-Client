@@ -1,18 +1,22 @@
 [versions]
-agp = "8.13.2"
-kotlin = "2.3.20"
-ksp = "2.3.11"
+agp = "9.5.2"
+kotlin = "2.4.21"
+ksp = "2.3.14"
 coroutines = "1.11.0"
-coreKtx = "1.16.0"
+coreKtx = "1.18.0"
 appcompat = "1.8.0"
 material = "1.14.0"
 playServicesLocation = "21.4.0"
-playServicesAuth = "21.3.0"
+playServicesAuth = "21.6.0"
 junit = "4.13.2"
-robolectric = "4.16.1"
+robolectric = "4.18.1"
 json = "20260814"
-lifecycleRuntimeKtx = "2.11.0"
-room = "2.8.4"
+lifecycleRuntimeKtx = "2.10.0"
+room = "2.8.5"
+composeBom = "2026.08.00"
+activityCompose = "1.12.4"
+navigationCompose = "2.10.2"
+workRuntime = "2.12.0"
 
 
 [libraries]
@@ -30,8 +34,20 @@ json = { module = "org.json:json", version.ref = "json" }
 androidx-room-runtime = { module = "androidx.room:room-runtime", version.ref = "room" }
 androidx-room-ktx = { module = "androidx.room:room-ktx", version.ref = "room" }
 androidx-room-compiler = { module = "androidx.room:room-compiler", version.ref = "room" }
+androidx-compose-bom = { module = "androidx.compose:compose-bom", version.ref = "composeBom" }
+androidx-compose-material3 = { module = "androidx.compose.material3:material3" }
+androidx-compose-ui = { module = "androidx.compose.ui:ui" }
+androidx-compose-ui-tooling-preview = { module = "androidx.compose.ui:ui-tooling-preview" }
+androidx-compose-ui-tooling = { module = "androidx.compose.ui:ui-tooling" }
+androidx-compose-material-icons = { module = "androidx.compose.material:material-icons-core" }
+androidx-activity-compose = { module = "androidx.activity:activity-compose", version.ref = "activityCompose" }
+androidx-lifecycle-viewmodel-compose = { module = "androidx.lifecycle:lifecycle-viewmodel-compose", version.ref = "lifecycleRuntimeKtx" }
+androidx-lifecycle-runtime-compose = { module = "androidx.lifecycle:lifecycle-runtime-compose", version.ref = "lifecycleRuntimeKtx" }
+androidx-navigation-compose = { module = "androidx.navigation:navigation-compose", version.ref = "navigationCompose" }
+androidx-work-runtime-ktx = { module = "androidx.work:work-runtime-ktx", version.ref = "workRuntime" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
 kotlin-android = { id = "org.jetbrains.kotlin.android", version.ref = "kotlin" }
 ksp = { id = "com.google.devtools.ksp", version.ref = "ksp" }
+kotlin-compose = { id = "org.jetbrains.kotlin.plugin.compose", version.ref = "kotlin" }

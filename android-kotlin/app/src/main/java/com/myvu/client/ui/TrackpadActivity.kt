@@ -82,6 +82,7 @@ class TrackpadActivity : AppCompatActivity(), TrackpadView.Listener {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_trackpad)
+        com.myvu.client.core.EdgeToEdgeHelper.padSystemBars(this)
 
         vibrator = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             val vibratorManager = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? android.os.VibratorManager

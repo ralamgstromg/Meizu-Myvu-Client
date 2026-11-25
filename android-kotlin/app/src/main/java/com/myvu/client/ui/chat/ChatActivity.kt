@@ -566,7 +566,7 @@ class ChatActivity : AppCompatActivity() {
             .show()
     }
 
-    override fun onNewIntent(intent: Intent?) {
+    override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         if (intent?.getBooleanExtra(EXTRA_AUTO_START_STT, false) == true) {
