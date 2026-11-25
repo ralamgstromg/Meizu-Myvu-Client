@@ -48,6 +48,15 @@ object CommonDeviceActions {
         return if (mappedIdx >= 0) mappedIdx else ALL_ACTIONS.indexOfFirst { it.id == "NONE" }.coerceAtLeast(0)
     }
 
+    /**
+     * Id canónico para guardar: respeta acciones de app (`app:paquete`), resuelve alias de [GestureAction] y
+     * cae a NONE solo cuando de verdad no se reconoce. Evita que la UI pierda un gesto al guardar.
+     */
+    fun normalize(actionId: String?): String {
+        if (com.myvu.client.app.feature.GestureAction.isAppAction(actionId)) return actionId!!
+        return getActionId(getIndexForAction(actionId))
+    }
+
     fun getDisplayName(actionId: String?): String {
         if (actionId.isNullOrBlank()) return "Ninguna Acción"
         return ALL_ACTIONS.firstOrNull { it.id.equals(actionId, ignoreCase = true) }?.displayName ?: actionId
