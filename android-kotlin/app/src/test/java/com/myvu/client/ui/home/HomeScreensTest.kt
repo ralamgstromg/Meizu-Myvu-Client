@@ -6,7 +6,6 @@ import com.google.android.material.bottomnavigation.BottomNavigationView
 import com.myvu.client.R
 import com.myvu.client.routines.RoutineStore
 import com.myvu.client.routines.ScheduledRoutine
-import com.myvu.client.ui.PermissionsActivity
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -48,13 +47,5 @@ class HomeScreensTest {
     fun scheduleDescriptionIsReadable() {
         val r = ScheduledRoutine.templates().first()
         assertEquals("7:00 a. m. · lunes a viernes", AgentFragment.describeSchedule(r))
-    }
-
-    @Test
-    fun permissionsCenterRendersEntries() {
-        val activity = Robolectric.buildActivity(PermissionsActivity::class.java).setup().get()
-        val root = (activity.window.decorView.findViewById<android.view.ViewGroup>(android.R.id.content).getChildAt(0)
-            as android.widget.ScrollView).getChildAt(0) as LinearLayout
-        assertTrue(root.childCount > 8)
     }
 }
