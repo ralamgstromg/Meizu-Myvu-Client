@@ -2485,3 +2485,24 @@ Plan aprobado: `docs/superpowers/plans/2026-10-17-battery-devices-notification-d
 - `./gradlew testDebugUnitTest`: **401 tests, 0 fallos**. Nuevas: `RecentSpeechTest` (5), `NotificationKeyTest` (3).
 - `SettingsGestureConfigTest.testGlassesSettingsActiveListeningTogglePersistsPerDevice` falló una vez en la suite completa y pasó 3 de 3 en aislado. Es intermitente y no toca los archivos de este cambio; queda anotado como flaky.
 - Pendiente manual: reproducir con gafas (respuesta de IA, notificación entrante, "lee la última") y revisar el log.
+
+## 59. [2026-11-25] — Modernización: SDK 36/37, AGP 9, Compose, logs, BLE e IA contextual
+
+### Cambios:
+- Build: AGP 9.5.2, Gradle 9.9.2, Kotlin 2.4.21, KSP 2.3.14, Compose BOM 2026.08.00, compileSdk 37 / targetSdk 36, R8 en release, `build.sh`, lint con baseline.
+- Dependencias: `play-services-auth` se quedó en 21.6.0 (la 22.x elimina `GoogleSignIn`, que usa `GoogleDriveSyncHelper`); `core-ktx` 1.18.0, `lifecycle` 2.10.0 y `activity-compose` 1.12.4 porque las últimas piden compileSdk 37.1 y solo está instalado 37.0.
+- `GlassesConfig` usa llamadas directas en vez de reflexión (R8-seguro).
+- LogBus, CrashReporter, BootReceiver, watchdog, manifest, red: ver ARCHITECTURE §15.
+- IA: personas, memoria multi-turno, HUD proactivo, corrección del modelo vacío.
+- UI: Ajustes y Asistente de IA en Compose.
+
+### Pendiente / no hecho:
+- Pantallas de Gafas/Audífonos/Dispositivos y el resto de `SettingsActivity` siguen en XML (no se unificaron).
+- Sin tipo FGS `microphone` (la voz de gafas llega por BLE, no por `AudioRecord`; la grabación de reuniones se inicia en primer plano). Verificar en dispositivo con Android 15/16.
+- Sin `requestConnectionPriority` ni multi-dispositivo simultáneo en `ConnectionManager` (requiere pruebas con hardware).
+- Traducción en vivo: `TranslationSession` sigue sin usarse; la traducción existente es la skill `SmartTranslateHudHandler`. Resumen de reuniones sin cambios.
+- `compileSdk` 37.1: instalar `platforms;android-37.1` permitiría subir `core-ktx`, `lifecycle` y `activity-compose`.
+
+### Verificación:
+- `./gradlew testDebugUnitTest`, `lintDebug` (sin problemas nuevos), `./build.sh both` y `trivy fs` (0 hallazgos) pasan. Sin pruebas en dispositivo.
+

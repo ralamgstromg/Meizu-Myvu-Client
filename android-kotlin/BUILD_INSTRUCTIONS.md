@@ -8,7 +8,7 @@ Esta documentación detalla los pasos para compilar, generar y firmar los paquet
 
 - **JDK**: Temurin (OpenJDK) 25 LTS en `/opt/jdk-25`, configurado en `gradle.properties` (`org.gradle.java.home=/opt/jdk-25`). Instalación: ver sección 1.1.
 - **Android SDK**: API Level 35 (`compileSdk 35`, `minSdk 26`). Debe especificarse la ruta en el archivo `local.properties` mediante `sdk.dir=/home/rcastro/Android/Sdk` (o mediante la variable de entorno `ANDROID_HOME`).
-- **Gradle**: Gradle 8.14.3+ (incluido en el proyecto mediante el Gradle Wrapper `./gradlew`).
+- **Gradle**: Gradle 9.9.2+ (incluido en el proyecto mediante el Gradle Wrapper `./gradlew`).
 - **Herramienta Keytool / JKS**: Para generación del keystore de firma (incluida en JDK 25: `/opt/jdk-25/bin/keytool`).
 
 ### 1.1 Instalación del JDK 25 (Deepin 25)

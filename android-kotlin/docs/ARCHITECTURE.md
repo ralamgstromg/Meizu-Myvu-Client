@@ -402,10 +402,15 @@ Para garantizar desacoplamiento entre las capacidades físicas de cada periféri
 
 ## 9. Entorno de Compilación y Toolchain
 
-- **JDK del Host / Gradle Daemon**: Temurin (OpenJDK) 25 LTS en `/opt/jdk-25`, configurado en `gradle.properties` (`org.gradle.java.home`). Se puede sobrescribir por máquina en `~/.gradle/gradle.properties`.
-- **Gradle**: 8.14.3 (con wrapper oficial `./gradlew`).
-- **Kotlin Gradle Plugin**: 2.1.10 con soporte de bytecode Java 21 (`jvmTarget = "21"`).
-- **Compatibilidad Android (D8 / Desugar)**: `JavaVersion.VERSION_21` para `compileOptions`.
+- **JDK**: 21+ (el script `build.sh` busca `MYVU_JDK`, `JAVA_HOME`, `/opt/jdk-25`, `~/.jdks/*`, `/usr/lib/jvm/default`). `gradle.properties` ya no fija `org.gradle.java.home`; `build.sh` pasa `-Dorg.gradle.java.home`.
+- **Gradle** 9.9.2, **AGP** 9.5.2 (Kotlin integrado: no se aplica `kotlin-android`), **Kotlin** 2.4.21, **KSP** 2.3.14, plugin `kotlin-compose`.
+- **SDK**: `compileSdk 37`, `targetSdk 36` (Android 16), `minSdk 26`. Las dependencias AndroidX/Compose actuales exigen compilar contra 37.0; Compose BOM 2026.08.00.
+- **buildTypes**: `debug` (`applicationIdSuffix .debug`, `BuildConfig.DEBUG`, trazas `LogBus.trace`, CA de usuario permitidas) y `release` (R8 + `shrinkResources`, firma con `keystore.properties`).
+- **Lint**: `lint-baseline.xml` congela la deuda previa; solo fallan los problemas nuevos.
+- **Compatibilidad Android (D8 / Desugar)**: `JavaVersion.VERSION_21`.
+
+### Script de build
+`./build.sh [debug|release|both] [--clean] [--test]` (delega en `scripts/build-apk.sh`). Deja los APK en `dist/` con `SHA256SUMS`. Sin `keystore.properties` el release sale sin firmar (`*-unsigned.apk`).
 
 ---
 
@@ -856,3 +861,13 @@ Previamente, el log existía únicamente como la pestaña 1 de un `TabLayout` en
 
 ### 14.3 Escaneo de Gafas Sin Cambios de Filtro
 - `GlassesScanner` sigue sin `ScanFilter`: la coincidencia por subcadena "MYVU" del nombre no tiene equivalente en filtros de Android. Un filtro por UUID podría perder gafas que solo anuncian nombre; queda pendiente de prueba en hardware.
+
+
+## 15. Modernización Android 15/16, UI Compose e IA contextual (2026-11)
+
+- **UI**: Compose conviven con Views. `ui/theme/MyvuTheme`, `ui/components/SettingsComponents` (`SettingsSection`, `NavRow`, `SwitchRow`, `ChoiceRow`). `MoreFragment` (pestaña Ajustes) y `AiSettingsActivity` están en Compose. En `SettingsActivity` (XML) la tarjeta de IA queda oculta (`cardAiProvider`).
+- **IA**: `ai/Persona` (estilo añadido al system prompt en `Prefs.systemPrompt`), `ai/ConversationMemory` (ventana de 6 turnos / 1500 chars, caduca a 10 min; se inyecta en `AiConversation.buildContextPayload`), `AiHttpClient` usa `provider.defaultModel` si el modelo está vacío, proveedor por defecto Claude.
+- **HUD proactivo**: `hud/ContextualHudEngine` (reglas puras + límites de frecuencia) y `hud/ContextualHudWorker` (WorkManager horario, solo con gafas READY, opt-in en `Prefs.proactiveHudEnabled`).
+- **Android 15/16**: `enableOnBackInvokedCallback`, edge-to-edge (`EdgeToEdgeHelper.padSystemBars`), `BootReceiver` no exportado y sin acciones muertas, `network_security_config` con CA de usuario solo en debug, FGS bloqueado en segundo plano registrado como aviso, `onNewIntent(Intent)` no nulo.
+- **Batería BLE**: `ConnectionManager.onDeviceAclConnected` reintenta de inmediato cuando el sistema reporta ACL del objetivo; el reintento lento pasó de 10 a 15 min. El watchdog solo reinicia el servicio si está caído.
+- **Logs**: `LogBus` redacta secretos/emails siempre y la MAC en release, `trace()` solo en debug, un único lock (corrige la carrera `ENTRIES`/`BUFFER`), formateo `DateTimeFormatter` sin lock. `CrashReporter` no absorbe ni rescata en debug.

@@ -66,6 +66,12 @@ android {
         buildConfig = true
     }
 
+    lint {
+        // Deuda previa congelada en el baseline: lint solo falla por problemas NUEVOS.
+        baseline = file("lint-baseline.xml")
+        abortOnError = true
+    }
+
     testOptions {
         unitTests.isReturnDefaultValues = true
         unitTests.isIncludeAndroidResources = true

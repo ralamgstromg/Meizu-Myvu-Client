@@ -222,12 +222,15 @@ Ubicadas en `app/src/main/assets/skills/built-in/`:
 - **JDK**: Temurin (OpenJDK) 25 LTS en `/opt/jdk-25` (`org.gradle.java.home` en `gradle.properties`) para ejecutar el Gradle Daemon y compilar. En Deepin 25 `/usr` es de solo lectura; ver la instalación en `BUILD_INSTRUCTIONS.md` §1.1.
 - **Bytecode Compatibilidad**: Java 21 (`sourceCompatibility = JavaVersion.VERSION_21`, `jvmTarget = "21"`).
 - **Android SDK**: API Level 35 (`compileSdk 35`, `minSdk 26`).
-- **Gradle**: 8.14.3+ con wrapper `./gradlew`.
+- **Gradle**: 9.9.2 con wrapper `./gradlew` (AGP 9.5.2, JDK 21+, Android SDK con plataforma 37).
 
 ### Comandos de Compilación
 
 ```bash
-# Compilar APK en modo Debug
+# Recomendado: script que genera los APK en dist/ (debug = desarrollo, release = final)
+./build.sh debug      # o: release | both   [--clean] [--test]
+
+# Directo con Gradle: compilar APK en modo Debug
 ./gradlew assembleDebug
 
 # Ubicación del APK resultante:
