@@ -9,6 +9,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 
 @RunWith(RobolectricTestRunner::class)
 class HealthServiceTest {
@@ -83,5 +86,28 @@ class HealthServiceTest {
             text = "Frecuencia cardíaca en reposo: 65 bpm"
         )
         assertEquals(65, healthService.getHeartRate())
+    }
+
+    @Test
+    fun testConcurrentRegisterAndUnregisterStepSensorsAreThreadSafe() {
+        val pool = Executors.newFixedThreadPool(4)
+        val latch = CountDownLatch(8)
+        repeat(8) { idx ->
+            pool.submit {
+                try {
+                    if (idx % 2 == 0) {
+                        healthService.registerHardwareSensor()
+                    } else {
+                        healthService.unregisterHardwareSensor()
+                    }
+                } finally {
+                    latch.countDown()
+                }
+            }
+        }
+        assertTrue(latch.await(5, TimeUnit.SECONDS))
+        pool.shutdownNow()
+        healthService.unregisterHardwareSensor()
+        assertFalse(healthService.isSensorRegistered)
     }
 }

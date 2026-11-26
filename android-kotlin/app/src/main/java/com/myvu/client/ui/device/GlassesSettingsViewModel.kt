@@ -55,7 +55,8 @@ data class GlassesUiState(
     val condensedAnswers: Boolean = false,
     val continuousDialogue: Boolean = false,
     val voiceWakeup: Boolean = false,
-    val forceGeminiSco: Boolean = false
+    val forceGeminiSco: Boolean = false,
+    val keepLiveAudioOnScreenOff: Boolean = true
 )
 
 /**
@@ -87,14 +88,26 @@ class GlassesSettingsViewModel(app: Application) : AndroidViewModel(app) {
     /** Resolución del dispositivo: extra MAC → MAC configurada → conectado → primero que parezca gafas. */
     suspend fun load(extraMac: String?, extraName: String?) {
         targetMac = extraMac.orEmpty()
+        val placeholder = BluetoothDeviceManager.PLACEHOLDER_GLASSES_MAC
         val dao = AppDatabase.getInstance(ctx).bluetoothDeviceDao()
         val dev = withContext(Dispatchers.IO) {
-            val byMac = if (targetMac.isNotBlank()) dao.getDevice(targetMac) else null
+            val all = dao.getAllDevices()
+            val byMac = if (targetMac.isNotBlank() && !targetMac.equals(placeholder, ignoreCase = true)) {
+                dao.getDevice(targetMac)
+            } else {
+                null
+            }
             byMac ?: run {
-                val configured = Prefs.targetMac(ctx)
+                val configured = Prefs.targetMac(ctx).takeUnless { it.equals(placeholder, ignoreCase = true) }.orEmpty()
                 if (configured.isNotBlank()) dao.getDevice(configured) else null
             } ?: dao.getConnectedDeviceByType(BluetoothDeviceType.SMART_GLASSES.name)
-              ?: dao.getAllDevices().find {
+              ?: all.find {
+                  (it.deviceType == BluetoothDeviceType.SMART_GLASSES.name ||
+                      it.name.contains("MYVU", ignoreCase = true) ||
+                      it.name.contains("Glasses", ignoreCase = true)) &&
+                      !it.macAddress.equals(placeholder, ignoreCase = true)
+              }
+              ?: all.find {
                   it.deviceType == BluetoothDeviceType.SMART_GLASSES.name ||
                       it.name.contains("MYVU", ignoreCase = true) ||
                       it.name.contains("Glasses", ignoreCase = true)
@@ -112,7 +125,10 @@ class GlassesSettingsViewModel(app: Application) : AndroidViewModel(app) {
             name = dev.name
             mac = dev.macAddress
         } else {
-            Prefs.targetMac(ctx).ifBlank { targetMac }.let { if (it.isNotBlank()) targetMac = it }
+            Prefs.targetMac(ctx).takeUnless { it.equals(placeholder, ignoreCase = true) }
+                .orEmpty()
+                .ifBlank { targetMac }
+                .let { if (it.isNotBlank()) targetMac = it }
             name = extraName ?: "Meizu MYVU AR"
             mac = targetMac
         }
@@ -140,7 +156,8 @@ class GlassesSettingsViewModel(app: Application) : AndroidViewModel(app) {
             condensedAnswers = Prefs.hudCondensedAnswers(ctx),
             continuousDialogue = dev?.activeListeningEnabled ?: false,
             voiceWakeup = Prefs.voiceWakeupEnabled(ctx),
-            forceGeminiSco = Prefs.isGeminiForceScoEnabled(ctx)
+            forceGeminiSco = Prefs.isGeminiForceScoEnabled(ctx),
+            keepLiveAudioOnScreenOff = Prefs.isGeminiKeepLiveAudioOnScreenOff(ctx)
         )
     }
 
@@ -173,10 +190,11 @@ class GlassesSettingsViewModel(app: Application) : AndroidViewModel(app) {
         Prefs.setContinuousDialogueEnabled(ctx, s.continuousDialogue)
         Prefs.setVoiceWakeupEnabled(ctx, s.voiceWakeup)
         Prefs.setGeminiForceScoEnabled(ctx, s.forceGeminiSco)
+        Prefs.setGeminiKeepLiveAudioOnScreenOff(ctx, s.keepLiveAudioOnScreenOff)
 
         try {
             val conn = MyvuService.activeConnection()
-            conn?.setMusicTpControl(true)
+            conn?.setMusicTpControl(Prefs.musicTouchPanelEnabled(ctx))
             conn?.sendAction(
                 AiProtocol.assistantConfig(lowPowerWakeupEnabled = s.voiceWakeup, continuousDialogueEnabled = s.continuousDialogue),
                 AiProtocol.PKG,
@@ -186,37 +204,34 @@ class GlassesSettingsViewModel(app: Application) : AndroidViewModel(app) {
             LogBus.warn("GlassesSettings: no se pudo enviar la configuración del asistente: ${e.message}")
         }
 
-        val resolvedMac = targetMac.ifBlank { Prefs.targetMac(ctx).ifBlank { currentDevice?.macAddress ?: "MYVU-GLASSES-01" } }
-        targetMac = resolvedMac
-        Prefs.setTargetMac(ctx, resolvedMac)
-
+        val placeholder = BluetoothDeviceManager.PLACEHOLDER_GLASSES_MAC
         val dao = AppDatabase.getInstance(ctx).bluetoothDeviceDao()
-        val existing = withContext(Dispatchers.IO) {
-            if (resolvedMac.isNotBlank()) dao.getDevice(resolvedMac)
-            else dao.getAllDevices().find {
-                it.deviceType == BluetoothDeviceType.SMART_GLASSES.name || it.name.contains("MYVU", ignoreCase = true)
-            }
+        val existingReal = withContext(Dispatchers.IO) {
+            val candidates = listOf(targetMac, Prefs.targetMac(ctx), currentDevice?.macAddress.orEmpty())
+                .map { it.trim() }
+                .filter { it.isNotBlank() && !it.equals(placeholder, ignoreCase = true) }
+                .distinct()
+            candidates.firstNotNullOfOrNull { dao.getDevice(it) }
+                ?: dao.getConnectedDeviceByType(BluetoothDeviceType.SMART_GLASSES.name)
+                ?: dao.getAllDevices().find {
+                    (it.deviceType == BluetoothDeviceType.SMART_GLASSES.name || it.name.contains("MYVU", ignoreCase = true)) &&
+                        !it.macAddress.equals(placeholder, ignoreCase = true)
+                }
         }
+        val resolvedMac = existingReal?.macAddress
+            ?: targetMac.takeIf { it.isNotBlank() && !it.equals(placeholder, ignoreCase = true) }
+            ?: Prefs.targetMac(ctx).takeIf { it.isNotBlank() && !it.equals(placeholder, ignoreCase = true) }
+            ?: placeholder
+        targetMac = resolvedMac
+        if (!resolvedMac.equals(placeholder, ignoreCase = true)) {
+            Prefs.setTargetMac(ctx, resolvedMac)
+        }
+
         val displayName = s.name.ifBlank { "Meizu MYVU AR" }
-        val entity = (existing ?: currentDevice ?: BluetoothDeviceEntity(
-            macAddress = resolvedMac, name = displayName, deviceType = BluetoothDeviceType.SMART_GLASSES.name
-        )).copy(
-            macAddress = existing?.macAddress ?: resolvedMac,
-            name = displayName,
-            deviceType = BluetoothDeviceType.SMART_GLASSES.name,
-            tap1Action = s.tap,
-            tap2Action = s.doubleTap,
-            tap3Action = s.tripleTap,
-            swipeForwardAction = s.swipeForward,
-            swipeBackwardAction = s.swipeBackward,
-            longPressAction = s.longPress,
-            actionButtonAction = s.actionButton,
-            hudBrightness = s.brightness * 20,
-            notificationMode = s.notificationMode.id,
-            activeListeningEnabled = s.continuousDialogue
-        )
-        withContext(Dispatchers.IO) { dao.insertOrUpdate(entity) }
-        currentDevice = entity
+        val base = existingReal ?: withContext(Dispatchers.IO) { dao.getDevice(resolvedMac) } ?: currentDevice
+        if (base != null && base.name != displayName) {
+            withContext(Dispatchers.IO) { dao.insertOrUpdate(base.copy(name = displayName)) }
+        }
 
         BluetoothDeviceManager.getInstance(ctx).updateGlassesGestures(
             mac = resolvedMac,
@@ -231,7 +246,8 @@ class GlassesSettingsViewModel(app: Application) : AndroidViewModel(app) {
             notificationMode = s.notificationMode.id,
             activeListening = s.continuousDialogue
         )
-        _state.update { it.copy(dirty = false) }
+        currentDevice = withContext(Dispatchers.IO) { dao.getDevice(resolvedMac) }
+        _state.update { it.copy(mac = resolvedMac, dirty = false) }
         return true
     }
 }

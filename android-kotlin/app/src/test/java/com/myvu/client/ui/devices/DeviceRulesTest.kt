@@ -27,7 +27,7 @@ class DeviceRulesTest {
     @Test fun configureRoutesByType() {
         assertEquals(ConfigureTarget.GLASSES, DeviceRules.configureTarget(BluetoothDeviceType.SMART_GLASSES))
         assertEquals(ConfigureTarget.HEADPHONES, DeviceRules.configureTarget(BluetoothDeviceType.HEADPHONES))
-        assertEquals(ConfigureTarget.NONE, DeviceRules.configureTarget(BluetoothDeviceType.GENERIC))
+        assertEquals(ConfigureTarget.HEADPHONES, DeviceRules.configureTarget(BluetoothDeviceType.GENERIC))
     }
 
     @Test fun unknownTypeFallsBackToGeneric() {

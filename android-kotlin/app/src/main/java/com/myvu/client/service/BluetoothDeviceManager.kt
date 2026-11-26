@@ -2,21 +2,29 @@ package com.myvu.client.service
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.bluetooth.BluetoothA2dp
 import android.bluetooth.BluetoothAdapter
 import android.bluetooth.BluetoothClass
 import android.bluetooth.BluetoothDevice
+import android.bluetooth.BluetoothHeadset
 import android.bluetooth.BluetoothManager
+import android.bluetooth.BluetoothProfile
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.media.AudioDeviceInfo
+import android.media.AudioManager
 import android.os.Build
 import androidx.core.content.ContextCompat
+import com.myvu.client.audio.GeminiAudioRouter
 import com.myvu.client.core.LogBus
 import com.myvu.client.core.Prefs
 import com.myvu.client.data.BluetoothDeviceEntity
 import com.myvu.client.data.BluetoothDeviceType
+import com.myvu.client.data.CommonDeviceActions
+import com.myvu.client.data.DeviceNotificationMode
 import com.myvu.client.database.AppDatabase
 import com.myvu.client.health.HealthService
 import kotlinx.coroutines.CoroutineScope
@@ -39,7 +47,7 @@ class BluetoothDeviceManager private constructor(private val context: Context) {
     private val dao = db.bluetoothDeviceDao()
 
     private val bluetoothManager = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
-    private val bluetoothAdapter: BluetoothAdapter? get() = bluetoothManager?.adapter ?: BluetoothAdapter.getDefaultAdapter()
+    private val bluetoothAdapter: BluetoothAdapter? get() = bluetoothManager?.adapter
 
     private val _discoveredDevices = MutableStateFlow<List<BluetoothDeviceEntity>>(emptyList())
     val discoveredDevices: StateFlow<List<BluetoothDeviceEntity>> = _discoveredDevices.asStateFlow()
@@ -54,15 +62,122 @@ class BluetoothDeviceManager private constructor(private val context: Context) {
     val isScanning: StateFlow<Boolean> = _isScanning.asStateFlow()
 
     @Volatile
+    private var leScanActive: Boolean = false
+
+    @Volatile
     private var anyConnectedCached: Boolean = false
+
+    @Volatile
+    private var hasConnectedHeadphonesCached: Boolean = false
+
+    @Volatile
+    private var preferredAudioCached: BluetoothDeviceEntity? = null
+
+    @Volatile
+    private var activeGlassesCached: BluetoothDeviceEntity? = null
+
+    @Volatile
+    private var activeNonGlassesCached: BluetoothDeviceEntity? = null
+
+    @Volatile
+    private var a2dpProxy: BluetoothA2dp? = null
+
+    @Volatile
+    private var headsetProxy: BluetoothHeadset? = null
+
+    @Volatile
+    private var a2dpBindingInFlight: Boolean = false
+
+    @Volatile
+    private var headsetBindingInFlight: Boolean = false
+
+    private val audioProfileListener = object : BluetoothProfile.ServiceListener {
+        override fun onServiceConnected(profile: Int, proxy: BluetoothProfile) {
+            when (profile) {
+                BluetoothProfile.A2DP -> {
+                    a2dpProxy = proxy as? BluetoothA2dp
+                    a2dpBindingInFlight = false
+                }
+                BluetoothProfile.HEADSET -> {
+                    headsetProxy = proxy as? BluetoothHeadset
+                    headsetBindingInFlight = false
+                }
+            }
+            syncPairedDevices()
+        }
+
+        override fun onServiceDisconnected(profile: Int) {
+            when (profile) {
+                BluetoothProfile.A2DP -> {
+                    a2dpProxy = null
+                    a2dpBindingInFlight = false
+                }
+                BluetoothProfile.HEADSET -> {
+                    headsetProxy = null
+                    headsetBindingInFlight = false
+                }
+            }
+        }
+    }
+
+    private fun bindAudioProfileProxies() {
+        if (!hasBluetoothPermission()) return
+        val adapter = bluetoothAdapter ?: return
+        if (a2dpProxy == null && !a2dpBindingInFlight) {
+            a2dpBindingInFlight = true
+            val ok = runCatching { adapter.getProfileProxy(context, audioProfileListener, BluetoothProfile.A2DP) }.getOrDefault(false)
+            if (!ok) a2dpBindingInFlight = false
+        }
+        if (headsetProxy == null && !headsetBindingInFlight) {
+            headsetBindingInFlight = true
+            val ok = runCatching { adapter.getProfileProxy(context, audioProfileListener, BluetoothProfile.HEADSET) }.getOrDefault(false)
+            if (!ok) headsetBindingInFlight = false
+        }
+    }
+
+    private fun readConnectedAudioProfileMacs(): Set<String> {
+        if (!hasBluetoothPermission()) return emptySet()
+        val macs = mutableSetOf<String>()
+        runCatching {
+            a2dpProxy?.connectedDevices?.forEach { d ->
+                d.address?.takeIf { it.isNotBlank() }?.let { macs.add(it.uppercase()) }
+            }
+        }
+        runCatching {
+            headsetProxy?.connectedDevices?.forEach { d ->
+                d.address?.takeIf { it.isNotBlank() }?.let { macs.add(it.uppercase()) }
+            }
+        }
+        return macs
+    }
+
+    private fun isConnectedOnAnyAudioProfile(device: BluetoothDevice): Boolean {
+        if (!hasBluetoothPermission()) return false
+        val a2dpConnected = runCatching {
+            a2dpProxy?.getConnectionState(device) == BluetoothProfile.STATE_CONNECTED
+        }.getOrDefault(false)
+        val hfpConnected = runCatching {
+            headsetProxy?.getConnectionState(device) == BluetoothProfile.STATE_CONNECTED
+        }.getOrDefault(false)
+        return a2dpConnected || hfpConnected
+    }
 
     private val scanHandler = android.os.Handler(android.os.Looper.getMainLooper())
     private val scanTimeoutRunnable = Runnable {
-        LogBus.log("BluetoothDeviceManager -> Scan timeout reached (12s); stopping discovery")
+        LogBus.log("BluetoothDeviceManager -> Scan timeout reached (10s); stopping discovery")
         stopScanning()
     }
 
     private var receiverRegistered = false
+
+    private fun safeDeviceName(device: BluetoothDevice): String? {
+        if (!hasBluetoothPermission()) return null
+        return try {
+            device.name
+        } catch (_: SecurityException) {
+            null
+        }
+    }
 
     private val bluetoothReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
@@ -73,11 +188,13 @@ class BluetoothDeviceManager private constructor(private val context: Context) {
                     BluetoothAdapter.STATE_OFF, BluetoothAdapter.STATE_TURNING_OFF -> {
                         LogBus.bluetooth("BluetoothDeviceManager -> Bluetooth adapter OFF ($btState)")
                         stopScanning()
+                        GeminiAudioRouter.stopSession(this@BluetoothDeviceManager.context, "bluetooth_adapter_off")
                         MyvuService.activeConnection()?.onBluetoothAdapterOff()
                         markAllDevicesDisconnectedAsync()
                     }
                     BluetoothAdapter.STATE_ON -> {
                         LogBus.bluetooth("BluetoothDeviceManager -> Bluetooth adapter ON")
+                        bindAudioProfileProxies()
                         syncPairedDevices()
                         MyvuService.activeConnection()?.onBluetoothAdapterOn()
                     }
@@ -95,7 +212,7 @@ class BluetoothDeviceManager private constructor(private val context: Context) {
             when (action) {
                 BluetoothDevice.ACTION_ACL_CONNECTED -> {
                     if (device != null) {
-                        LogBus.log("BluetoothDeviceManager -> Device connected: ${device.name ?: "Unknown"} (${device.address})")
+                        LogBus.log("BluetoothDeviceManager -> Device connected: ${safeDeviceName(device) ?: "Unknown"} (${device.address})")
                         val battery = readDeviceBattery(device)
                         handleDeviceConnectionChanged(device, true, battery)
                         MyvuService.activeConnection()?.onDeviceAclConnected(device.address)
@@ -111,7 +228,25 @@ class BluetoothDeviceManager private constructor(private val context: Context) {
                         if (bleReadyForDevice) {
                             LogBus.trace("BluetoothDeviceManager -> Classic ACL disconnected for ${device.address} while BLE session stays READY")
                         } else {
-                            LogBus.log("BluetoothDeviceManager -> Device disconnected: ${device.name ?: "Unknown"} (${device.address})")
+                            LogBus.log("BluetoothDeviceManager -> Device disconnected: ${safeDeviceName(device) ?: "Unknown"} (${device.address})")
+                            handleDeviceConnectionChanged(device, false)
+                        }
+                    }
+                }
+                BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED,
+                BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED -> {
+                    if (device != null) {
+                        val state = intent.getIntExtra(BluetoothProfile.EXTRA_STATE, BluetoothProfile.STATE_DISCONNECTED)
+                        val activeConn = MyvuService.activeConnection()
+                        val targetMac = Prefs.targetMac(context).trim()
+                        val bleReadyForDevice = activeConn?.state == ConnectionState.READY &&
+                            targetMac.isNotEmpty() &&
+                            device.address.equals(targetMac, ignoreCase = true)
+                        if (state == BluetoothProfile.STATE_CONNECTED) {
+                            LogBus.log("BluetoothDeviceManager -> Audio profile connected: ${safeDeviceName(device) ?: device.address} (${device.address})")
+                            handleDeviceConnectionChanged(device, true, readDeviceBattery(device))
+                        } else if (state == BluetoothProfile.STATE_DISCONNECTED && !bleReadyForDevice && !isConnectedOnAnyAudioProfile(device)) {
+                            LogBus.log("BluetoothDeviceManager -> Audio profile disconnected: ${safeDeviceName(device) ?: device.address} (${device.address})")
                             handleDeviceConnectionChanged(device, false)
                         }
                     }
@@ -126,17 +261,25 @@ class BluetoothDeviceManager private constructor(private val context: Context) {
                 "android.bluetooth.device.action.BATTERY_LEVEL_CHANGED" -> {
                     val level = intent.getIntExtra("android.bluetooth.device.extra.BATTERY_LEVEL", -1)
                     if (device != null && level in 0..100) {
-                        LogBus.log("BluetoothDeviceManager -> Battery changed for ${device.name ?: device.address}: $level%")
+                        LogBus.log("BluetoothDeviceManager -> Battery changed for ${safeDeviceName(device) ?: device.address}: $level%")
                         handleDeviceBatteryChanged(device.address, level)
                     }
                 }
                 "android.bluetooth.headset.action.VENDOR_SPECIFIC_HEADSET_EVENT" -> {
                     val cmd = intent.getStringExtra("android.bluetooth.headset.extra.VENDOR_SPECIFIC_HEADSET_EVENT_CMD")
                     if (cmd == "+IPHONEACCEV" && device != null) {
-                        val args = intent.getSerializableExtra("android.bluetooth.headset.extra.VENDOR_SPECIFIC_HEADSET_EVENT_ARGS") as? Array<*>
+                        val args = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            intent.getSerializableExtra(
+                                "android.bluetooth.headset.extra.VENDOR_SPECIFIC_HEADSET_EVENT_ARGS",
+                                java.io.Serializable::class.java
+                            ) as? Array<*>
+                        } else {
+                            @Suppress("DEPRECATION")
+                            intent.getSerializableExtra("android.bluetooth.headset.extra.VENDOR_SPECIFIC_HEADSET_EVENT_ARGS") as? Array<*>
+                        }
                         val level = parseAppleBatteryArgs(args)
                         if (level != null && level in 0..100) {
-                            LogBus.log("BluetoothDeviceManager -> Headset battery (+IPHONEACCEV) for ${device.name ?: device.address}: $level%")
+                            LogBus.log("BluetoothDeviceManager -> Headset battery (+IPHONEACCEV) for ${safeDeviceName(device) ?: device.address}: $level%")
                             handleDeviceBatteryChanged(device.address, level)
                         }
                     }
@@ -157,6 +300,7 @@ class BluetoothDeviceManager private constructor(private val context: Context) {
 
     init {
         registerReceiver()
+        bindAudioProfileProxies()
         syncPairedDevices()
     }
 
@@ -180,6 +324,8 @@ class BluetoothDeviceManager private constructor(private val context: Context) {
             addAction(BluetoothAdapter.ACTION_STATE_CHANGED)
             addAction(BluetoothDevice.ACTION_ACL_CONNECTED)
             addAction(BluetoothDevice.ACTION_ACL_DISCONNECTED)
+            addAction(BluetoothA2dp.ACTION_CONNECTION_STATE_CHANGED)
+            addAction(BluetoothHeadset.ACTION_CONNECTION_STATE_CHANGED)
             addAction(BluetoothDevice.ACTION_FOUND)
             addAction(BluetoothAdapter.ACTION_DISCOVERY_FINISHED)
             addAction(BluetoothDevice.ACTION_BOND_STATE_CHANGED)
@@ -200,6 +346,7 @@ class BluetoothDeviceManager private constructor(private val context: Context) {
 
     /**
      * Reads system paired devices and saves them into the local database with their classified category.
+     * Also detects Bluetooth audio outputs that are already active at startup.
      */
     @SuppressLint("MissingPermission")
     fun syncPairedDevices() {
@@ -210,30 +357,51 @@ class BluetoothDeviceManager private constructor(private val context: Context) {
 
         scope.launch {
             try {
+                bindAudioProfileProxies()
+                val activeAudioTargets = readConnectedAudioOutputIdentifiers()
+                val profileConnectedMacs = readConnectedAudioProfileMacs()
+                val proxiesBound = a2dpProxy != null || headsetProxy != null
+                var connectedAudioOrPeripheralFound = false
+                val glassesReady = MyvuService.activeConnection()?.state == ConnectionState.READY
+                val configuredTargetMac = Prefs.targetMac(context).trim()
                 val bonded = bluetoothAdapter?.bondedDevices ?: emptySet()
                 for (bDevice in bonded) {
                     val name = bDevice.name ?: "Dispositivo Bluetooth"
+                    val alias = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) bDevice.alias else null
                     val mac = bDevice.address
                     val type = classifyDevice(name, bDevice.bluetoothClass, mac)
                     val battery = readDeviceBattery(bDevice)
+                    val audioActive = activeAudioTargets.matches(mac, name, alias) ||
+                        mac.uppercase() in profileConnectedMacs
 
                     val existing = dao.getDevice(mac)
+                    val effectiveType = existing?.deviceType?.takeUnless { it == BluetoothDeviceType.GENERIC.name } ?: type.name
+                    val isConnectedNow = when {
+                        audioActive -> true
+                        effectiveType == BluetoothDeviceType.SMART_GLASSES.name && glassesReady ->
+                            configuredTargetMac.isBlank() || mac.equals(configuredTargetMac, ignoreCase = true)
+                        effectiveType != BluetoothDeviceType.SMART_GLASSES.name && !proxiesBound && existing?.isConnected == true -> true
+                        else -> false
+                    }
+
+                    if (isConnectedNow && effectiveType != BluetoothDeviceType.SMART_GLASSES.name) {
+                        connectedAudioOrPeripheralFound = true
+                    }
+
                     if (existing == null) {
-                        val newEntity = BluetoothDeviceEntity(
-                            macAddress = mac,
-                            name = name,
-                            deviceType = type.name,
-                            isConnected = false,
-                            batteryLevel = battery,
-                            lastConnectedTime = System.currentTimeMillis()
-                        )
-                        dao.insertOrUpdate(newEntity)
+                        val seeded = if (effectiveType == BluetoothDeviceType.SMART_GLASSES.name) {
+                            seedGlassesFromPlaceholderOrPrefs(mac, name, isConnectedNow, battery)
+                        } else {
+                            seedNonGlassesFromDefault(mac, name, effectiveType, isConnectedNow, battery)
+                        }
+                        dao.insertOrUpdate(seeded)
                     } else {
-                        // Preserve user customized gestures and update name/type/battery if needed
+                        // Preserve user customized gestures and update name/type/battery/connection if needed
                         dao.insertOrUpdate(
                             existing.copy(
                                 name = name,
-                                deviceType = if (existing.deviceType == BluetoothDeviceType.GENERIC.name) type.name else existing.deviceType,
+                                deviceType = effectiveType,
+                                isConnected = isConnectedNow,
                                 batteryLevel = battery ?: existing.batteryLevel
                             )
                         )
@@ -250,10 +418,127 @@ class BluetoothDeviceManager private constructor(private val context: Context) {
                     }
                 }
                 refreshActiveDevice()
+                if (connectedAudioOrPeripheralFound) {
+                    MyvuService.ensureStartedForHeadphones(context)
+                }
             } catch (e: Exception) {
                 LogBus.error("BluetoothDeviceManager -> Failed to sync paired devices", e)
             }
         }
+    }
+
+    private suspend fun seedGlassesFromPlaceholderOrPrefs(
+        mac: String,
+        name: String,
+        connected: Boolean,
+        battery: Int?
+    ): BluetoothDeviceEntity {
+        val placeholder = if (!mac.equals(PLACEHOLDER_GLASSES_MAC, ignoreCase = true)) {
+            dao.getDevice(PLACEHOLDER_GLASSES_MAC)
+        } else {
+            null
+        }
+        return if (placeholder != null) {
+            dao.deleteDevice(PLACEHOLDER_GLASSES_MAC)
+            placeholder.copy(
+                macAddress = mac,
+                name = name.ifBlank { placeholder.name },
+                deviceType = BluetoothDeviceType.SMART_GLASSES.name,
+                isConnected = connected,
+                batteryLevel = battery ?: placeholder.batteryLevel,
+                lastConnectedTime = System.currentTimeMillis()
+            )
+        } else {
+            BluetoothDeviceEntity(
+                macAddress = mac,
+                name = name,
+                deviceType = BluetoothDeviceType.SMART_GLASSES.name,
+                isConnected = connected,
+                batteryLevel = battery,
+                lastConnectedTime = System.currentTimeMillis(),
+                tap1Action = CommonDeviceActions.normalize(Prefs.touchpadTapAction(context)),
+                tap2Action = CommonDeviceActions.normalize(Prefs.touchpadDoubleTapAction(context)),
+                tap3Action = CommonDeviceActions.normalize(Prefs.touchpadTripleTapAction(context)),
+                swipeForwardAction = CommonDeviceActions.normalize(Prefs.touchpadSwipeForwardAction(context)),
+                swipeBackwardAction = CommonDeviceActions.normalize(Prefs.touchpadSwipeBackwardAction(context)),
+                longPressAction = CommonDeviceActions.normalize(Prefs.touchpadLongPressAction(context)),
+                actionButtonAction = Prefs.glassesActionButtonAction(context),
+                hudBrightness = (com.myvu.client.core.GlassesConfig.getBrightness(context) * 20).coerceIn(20, 100),
+                activeListeningEnabled = Prefs.continuousDialogueEnabled(context)
+            )
+        }
+    }
+
+    private suspend fun seedNonGlassesFromDefault(
+        mac: String,
+        name: String,
+        effectiveType: String,
+        connected: Boolean,
+        battery: Int?
+    ): BluetoothDeviceEntity {
+        val defaultRow = if (!mac.equals(DEFAULT_HEADPHONES_MAC, ignoreCase = true)) {
+            dao.getDevice(DEFAULT_HEADPHONES_MAC)
+        } else {
+            null
+        }
+        return if (defaultRow != null) {
+            dao.deleteDevice(DEFAULT_HEADPHONES_MAC)
+            defaultRow.copy(
+                macAddress = mac,
+                name = name.ifBlank { defaultRow.name },
+                deviceType = effectiveType,
+                isConnected = connected,
+                batteryLevel = battery ?: defaultRow.batteryLevel,
+                lastConnectedTime = System.currentTimeMillis()
+            )
+        } else {
+            BluetoothDeviceEntity(
+                macAddress = mac,
+                name = name,
+                deviceType = effectiveType,
+                isConnected = connected,
+                batteryLevel = battery,
+                lastConnectedTime = System.currentTimeMillis(),
+                autoReadNotifications = true,
+                notificationMode = DeviceNotificationMode.AUDIO_ONLY.name
+            )
+        }
+    }
+
+    private data class ConnectedAudioTargets(
+        val macs: Set<String>,
+        val names: Set<String>
+    ) {
+        fun matches(mac: String?, name: String?, alias: String? = null): Boolean {
+            if (!mac.isNullOrBlank() && macs.any { it.equals(mac, ignoreCase = true) }) return true
+            if (!name.isNullOrBlank() && names.any { it.equals(name.trim(), ignoreCase = true) }) return true
+            if (!alias.isNullOrBlank() && names.any { it.equals(alias.trim(), ignoreCase = true) }) return true
+            return false
+        }
+    }
+
+    private fun readConnectedAudioOutputIdentifiers(): ConnectedAudioTargets {
+        val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return ConnectedAudioTargets(emptySet(), emptySet())
+        val macs = mutableSetOf<String>()
+        val names = mutableSetOf<String>()
+        val btOutputTypes = setOf(
+            AudioDeviceInfo.TYPE_BLUETOOTH_A2DP,
+            AudioDeviceInfo.TYPE_BLUETOOTH_SCO,
+            26, // TYPE_BLE_HEADSET
+            27, // TYPE_BLE_SPEAKER
+            AudioDeviceInfo.TYPE_HEARING_AID
+        )
+        runCatching {
+            am.getDevices(AudioManager.GET_DEVICES_OUTPUTS).forEach { info ->
+                if (info.type in btOutputTypes) {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                        info.address.takeIf { it.isNotBlank() }?.let { macs.add(it) }
+                    }
+                    info.productName?.toString()?.trim()?.takeIf { it.isNotBlank() }?.let { names.add(it) }
+                }
+            }
+        }
+        return ConnectedAudioTargets(macs, names)
     }
 
     @SuppressLint("MissingPermission")
@@ -312,14 +597,18 @@ class BluetoothDeviceManager private constructor(private val context: Context) {
                     val type = classifyDevice(name, device.bluetoothClass, mac)
                     val battery = readDeviceBattery(device)
                     val existing = dao.getDevice(mac)
-                    val entity = (existing ?: BluetoothDeviceEntity(
-                        macAddress = mac,
-                        name = name,
-                        deviceType = type.name,
-                        isConnected = false,
-                        batteryLevel = battery,
-                        lastConnectedTime = System.currentTimeMillis()
-                    )).copy(name = name, batteryLevel = battery ?: existing?.batteryLevel)
+                    val entity = (existing ?: if (type == BluetoothDeviceType.SMART_GLASSES) {
+                        seedGlassesFromPlaceholderOrPrefs(mac, name, connected = false, battery = battery)
+                    } else {
+                        BluetoothDeviceEntity(
+                            macAddress = mac,
+                            name = name,
+                            deviceType = type.name,
+                            isConnected = false,
+                            batteryLevel = battery,
+                            lastConnectedTime = System.currentTimeMillis()
+                        )
+                    }).copy(name = name, batteryLevel = battery ?: existing?.batteryLevel)
                     dao.insertOrUpdate(entity)
                     _unbondedDiscoveredDevices.value = _unbondedDiscoveredDevices.value.filter {
                         !it.macAddress.equals(mac, ignoreCase = true)
@@ -350,29 +639,36 @@ class BluetoothDeviceManager private constructor(private val context: Context) {
             val batt = battery ?: readDeviceBattery(device)
 
             val existing = dao.getDevice(mac)
+            val effectiveType = existing?.deviceType ?: type.name
             if (existing != null) {
                 dao.updateConnectionState(mac, connected)
                 if (batt != null && batt in 0..100) {
                     dao.updateBatteryLevel(mac, batt)
                 }
             } else {
-                val newEntity = BluetoothDeviceEntity(
-                    macAddress = mac,
-                    name = name,
-                    deviceType = type.name,
-                    isConnected = connected,
-                    batteryLevel = batt,
-                    lastConnectedTime = System.currentTimeMillis()
-                )
+                val newEntity = if (effectiveType == BluetoothDeviceType.SMART_GLASSES.name) {
+                    seedGlassesFromPlaceholderOrPrefs(mac, name, connected, batt)
+                } else {
+                    seedNonGlassesFromDefault(mac, name, type.name, connected, batt)
+                }
                 dao.insertOrUpdate(newEntity)
             }
             refreshActiveDevice()
+
+            if (connected && effectiveType != BluetoothDeviceType.SMART_GLASSES.name) {
+                MyvuService.ensureStartedForHeadphones(context)
+            } else if (!connected && GeminiAudioRouter.isSessionActive()) {
+                val activeMac = _activeDevice.value?.macAddress
+                if (!anyConnectedCached || (activeMac != null && activeMac.equals(mac, ignoreCase = true))) {
+                    GeminiAudioRouter.stopSession(context, "bluetooth_disconnected")
+                }
+            }
         }
     }
 
     /**
      * Mantiene sincronizado el estado de las gafas BLE en Room DB y los recursos dependientes
-     * (sensores, MediaSession, TTS).
+     * (sensores, MediaSession, TTS), garantizando sincronización con [Prefs].
      */
     fun setGlassesConnected(mac: String?, connected: Boolean) {
         scope.launch {
@@ -380,27 +676,46 @@ class BluetoothDeviceManager private constructor(private val context: Context) {
                 val target = mac?.takeIf { it.isNotBlank() }
                     ?: Prefs.targetMac(context).takeIf { it.isNotBlank() }
                     ?: dao.getAllDevices().find { it.deviceType == BluetoothDeviceType.SMART_GLASSES.name }?.macAddress
-                    ?: return@launch
+                    ?: if (connected) PLACEHOLDER_GLASSES_MAC else return@launch
 
                 val existing = dao.getDevice(target)
-                if (existing != null) {
-                    dao.updateConnectionState(target, connected)
-                } else if (connected) {
-                    dao.insertOrUpdate(
-                        BluetoothDeviceEntity(
-                            macAddress = target,
-                            name = "Meizu MYVU AR",
-                            deviceType = BluetoothDeviceType.SMART_GLASSES.name,
-                            isConnected = true,
-                            lastConnectedTime = System.currentTimeMillis()
-                        )
+                val saved = if (existing != null) {
+                    val updated = existing.copy(
+                        deviceType = BluetoothDeviceType.SMART_GLASSES.name,
+                        isConnected = connected,
+                        lastConnectedTime = if (connected) System.currentTimeMillis() else existing.lastConnectedTime
                     )
+                    dao.insertOrUpdate(updated)
+                    updated
+                } else if (connected) {
+                    val entity = seedGlassesFromPlaceholderOrPrefs(target, "Meizu MYVU AR", true, null)
+                    dao.insertOrUpdate(entity)
+                    entity
+                } else {
+                    null
+                }
+                if (connected) {
+                    dao.markGlassesDisconnectedExcept(target)
+                    if (!target.equals(PLACEHOLDER_GLASSES_MAC, ignoreCase = true)) {
+                        Prefs.setTargetMac(context, target)
+                    }
+                    saved?.let { syncPrefsFromGlasses(it) }
                 }
                 refreshActiveDevice()
             } catch (e: Exception) {
                 LogBus.trace("BluetoothDeviceManager -> setGlassesConnected skipped: ${e.message}")
             }
         }
+    }
+
+    private fun syncPrefsFromGlasses(dev: BluetoothDeviceEntity) {
+        Prefs.setTouchpadTapAction(context, CommonDeviceActions.normalize(dev.tap1Action))
+        Prefs.setTouchpadDoubleTapAction(context, CommonDeviceActions.normalize(dev.tap2Action))
+        Prefs.setTouchpadTripleTapAction(context, CommonDeviceActions.normalize(dev.tap3Action))
+        Prefs.setTouchpadSwipeForwardAction(context, CommonDeviceActions.normalize(dev.swipeForwardAction))
+        Prefs.setTouchpadSwipeBackwardAction(context, CommonDeviceActions.normalize(dev.swipeBackwardAction))
+        Prefs.setTouchpadLongPressAction(context, CommonDeviceActions.normalize(dev.longPressAction))
+        Prefs.setGlassesActionButtonAction(context, dev.actionButtonAction.ifBlank { "VOICE_AI_FIXED" })
     }
 
     @SuppressLint("MissingPermission")
@@ -434,14 +749,8 @@ class BluetoothDeviceManager private constructor(private val context: Context) {
                     dao.updateBatteryLevel(target, battery)
                     LogBus.log("BluetoothDeviceManager -> Updated glasses battery: $battery% for $target")
                 } else {
-                    val defaultMac = Prefs.targetMac(context).ifBlank { "MYVU-GLASSES-01" }
-                    val entity = BluetoothDeviceEntity(
-                        macAddress = defaultMac,
-                        name = "Meizu MYVU AR",
-                        deviceType = BluetoothDeviceType.SMART_GLASSES.name,
-                        isConnected = true,
-                        batteryLevel = battery
-                    )
+                    val defaultMac = Prefs.targetMac(context).ifBlank { PLACEHOLDER_GLASSES_MAC }
+                    val entity = seedGlassesFromPlaceholderOrPrefs(defaultMac, "Meizu MYVU AR", true, battery)
                     dao.insertOrUpdate(entity)
                 }
                 refreshActiveDevice()
@@ -497,16 +806,54 @@ class BluetoothDeviceManager private constructor(private val context: Context) {
     }
 
     suspend fun refreshActiveDevice() {
+        val allDevices = dao.getAllDevices()
         val connectedDevices = dao.getConnectedDevices()
         val active = connectedDevices.firstOrNull { it.isPrimary } ?: connectedDevices.firstOrNull()
         _activeDevice.value = active
         activeDeviceLoaded = true
+
+        val configuredMac = Prefs.targetMac(context).trim()
+        val glassesList = allDevices.filter { it.deviceType == BluetoothDeviceType.SMART_GLASSES.name }
+        activeGlassesCached = connectedDevices.firstOrNull { it.deviceType == BluetoothDeviceType.SMART_GLASSES.name && it.isPrimary }
+            ?: connectedDevices.firstOrNull { it.deviceType == BluetoothDeviceType.SMART_GLASSES.name }
+            ?: glassesList.firstOrNull { it.isPrimary }
+            ?: glassesList.firstOrNull { configuredMac.isNotEmpty() && it.macAddress.equals(configuredMac, ignoreCase = true) }
+            ?: glassesList.firstOrNull()
+
+        val nonGlassesConnected = connectedDevices.filter { it.deviceType != BluetoothDeviceType.SMART_GLASSES.name }
+        val nonGlassesAll = allDevices.filter { it.deviceType != BluetoothDeviceType.SMART_GLASSES.name }
+        activeNonGlassesCached = nonGlassesConnected.firstOrNull { it.isPrimary }
+            ?: nonGlassesConnected.firstOrNull { it.deviceType == BluetoothDeviceType.HEADPHONES.name }
+            ?: nonGlassesConnected.firstOrNull()
+            ?: nonGlassesAll.firstOrNull { it.isPrimary }
+            ?: nonGlassesAll.firstOrNull { it.deviceType == BluetoothDeviceType.HEADPHONES.name }
+            ?: nonGlassesAll.firstOrNull()
+
+        hasConnectedHeadphonesCached = nonGlassesConnected.isNotEmpty()
+        preferredAudioCached = connectedDevices.firstOrNull { it.isPrimary }
+            ?: connectedDevices.firstOrNull { it.deviceType == BluetoothDeviceType.HEADPHONES.name }
+            ?: connectedDevices.firstOrNull { it.deviceType == BluetoothDeviceType.GENERIC.name }
+            ?: connectedDevices.firstOrNull { it.deviceType == BluetoothDeviceType.SMART_GLASSES.name }
+            ?: connectedDevices.firstOrNull()
 
         val hasConnected = connectedDevices.isNotEmpty() || MyvuService.activeConnection()?.state == ConnectionState.READY
         anyConnectedCached = hasConnected
         HealthService.syncWithConnectedDevices(context, hasConnected)
         MyvuService.syncIdleResources(hasConnected)
     }
+
+    fun getActiveGlasses(): BluetoothDeviceEntity? = activeGlassesCached
+
+    fun getActiveNonGlassesDevice(): BluetoothDeviceEntity? = activeNonGlassesCached
+
+    fun getPreferredAudioTarget(): BluetoothDeviceEntity? = preferredAudioCached ?: _activeDevice.value
+
+    fun isPrimaryDeviceHeadphones(): Boolean {
+        val active = _activeDevice.value ?: return false
+        return active.isPrimary && active.deviceType != BluetoothDeviceType.SMART_GLASSES.name
+    }
+
+    fun hasConnectedHeadphones(): Boolean = hasConnectedHeadphonesCached
 
     fun hasAnyConnectedDevice(): Boolean {
         return anyConnectedCached ||
@@ -546,10 +893,13 @@ class BluetoothDeviceManager private constructor(private val context: Context) {
     suspend fun markAllDevicesDisconnected() {
         dao.markAllDisconnected()
         _activeDevice.value = null
+        preferredAudioCached = null
+        hasConnectedHeadphonesCached = false
         activeDeviceLoaded = true
         anyConnectedCached = false
         val updated = dao.getAllDevices()
         _discoveredDevices.value = updated
+        refreshActiveDevice()
         HealthService.syncWithConnectedDevices(context, false)
         MyvuService.syncIdleResources(false)
         LogBus.log("BluetoothDeviceManager: All devices marked as disconnected in database")
@@ -567,6 +917,7 @@ class BluetoothDeviceManager private constructor(private val context: Context) {
     @SuppressLint("MissingPermission")
     fun startScanning() {
         if (!hasBluetoothPermission() || !hasScanPermission()) return
+        if (_isScanning.value) stopScanning()
         _discoveredDevices.value = emptyList()
         _unbondedDiscoveredDevices.value = emptyList()
         _isScanning.value = true
@@ -576,23 +927,39 @@ class BluetoothDeviceManager private constructor(private val context: Context) {
         // Unfiltered BLE scan so watches and other BLE-only devices show up next to classic ones.
         // Stopped by the same timeout as classic discovery.
         runCatching {
-            bluetoothAdapter?.bluetoothLeScanner?.startScan(
-                null,
-                android.bluetooth.le.ScanSettings.Builder()
-                    .setScanMode(android.bluetooth.le.ScanSettings.SCAN_MODE_LOW_POWER)
-                    .build(),
-                leScanCallback
-            )
-        }.onFailure { LogBus.warn("BluetoothDeviceManager -> BLE scan not started: ${it.message}") }
+            val scanner = bluetoothAdapter?.bluetoothLeScanner
+            if (scanner != null) {
+                scanner.startScan(
+                    null,
+                    android.bluetooth.le.ScanSettings.Builder()
+                        .setScanMode(android.bluetooth.le.ScanSettings.SCAN_MODE_LOW_POWER)
+                        .build(),
+                    leScanCallback
+                )
+                leScanActive = true
+            }
+        }.onFailure {
+            leScanActive = false
+            LogBus.warn("BluetoothDeviceManager -> BLE scan not started: ${it.message}")
+        }
     }
 
     @SuppressLint("MissingPermission")
     fun stopScanning() {
         scanHandler.removeCallbacks(scanTimeoutRunnable)
-        if (!hasBluetoothPermission()) return
+        val wasScanning = _isScanning.value
         _isScanning.value = false
-        bluetoothAdapter?.cancelDiscovery()
-        runCatching { bluetoothAdapter?.bluetoothLeScanner?.stopScan(leScanCallback) }
+        if (!hasBluetoothPermission()) return
+        val adapter = bluetoothAdapter ?: return
+        if (wasScanning || (hasScanPermission() && runCatching { adapter.isDiscovering }.getOrDefault(false))) {
+            runCatching { adapter.cancelDiscovery() }
+        }
+        if (leScanActive && hasScanPermission()) {
+            leScanActive = false
+            runCatching { adapter.bluetoothLeScanner?.stopScan(leScanCallback) }
+        } else {
+            leScanActive = false
+        }
     }
 
     private val leScanCallback = object : android.bluetooth.le.ScanCallback() {
@@ -616,7 +983,7 @@ class BluetoothDeviceManager private constructor(private val context: Context) {
         longPress: String,
         tts: Boolean,
         readNotifs: Boolean,
-        notificationMode: String = if (readNotifs) com.myvu.client.data.DeviceNotificationMode.AUDIO_ONLY.name else com.myvu.client.data.DeviceNotificationMode.NONE.name,
+        notificationMode: String = if (readNotifs) DeviceNotificationMode.AUDIO_ONLY.name else DeviceNotificationMode.NONE.name,
         activeListening: Boolean? = null
     ) {
         val dev = dao.getDevice(mac) ?: BluetoothDeviceEntity(
@@ -626,10 +993,10 @@ class BluetoothDeviceManager private constructor(private val context: Context) {
         )
         dao.insertOrUpdate(
             dev.copy(
-                tap1Action = tap1,
-                tap2Action = tap2,
-                tap3Action = tap3,
-                longPressAction = longPress,
+                tap1Action = CommonDeviceActions.normalize(tap1),
+                tap2Action = CommonDeviceActions.normalize(tap2),
+                tap3Action = CommonDeviceActions.normalize(tap3),
+                longPressAction = CommonDeviceActions.normalize(longPress),
                 ttsEnabled = tts,
                 autoReadNotifications = readNotifs,
                 notificationMode = notificationMode,
@@ -649,7 +1016,7 @@ class BluetoothDeviceManager private constructor(private val context: Context) {
         longPress: String,
         actionButton: String = "VOICE_AI_FIXED",
         hudBrightness: Int = 80,
-        notificationMode: String = com.myvu.client.data.DeviceNotificationMode.BOTH.name,
+        notificationMode: String = DeviceNotificationMode.BOTH.name,
         activeListening: Boolean? = null
     ) {
         val resolvedMac = mac.takeIf { it.isNotBlank() }
@@ -657,29 +1024,38 @@ class BluetoothDeviceManager private constructor(private val context: Context) {
             ?: dao.getConnectedDeviceByType(BluetoothDeviceType.SMART_GLASSES.name)?.macAddress
             ?: dao.getAllDevices().find {
                 it.deviceType == BluetoothDeviceType.SMART_GLASSES.name ||
-                it.name.contains("MYVU", ignoreCase = true)
+                    it.name.contains("MYVU", ignoreCase = true)
             }?.macAddress
-            ?: "MYVU-GLASSES-01"
+            ?: PLACEHOLDER_GLASSES_MAC
 
         val dev = (if (mac.isNotBlank()) dao.getDevice(mac) else null)
             ?: dao.getDevice(resolvedMac)
             ?: dao.getAllDevices().find {
                 it.deviceType == BluetoothDeviceType.SMART_GLASSES.name ||
-                it.name.contains("MYVU", ignoreCase = true)
+                    it.name.contains("MYVU", ignoreCase = true)
             }
 
+        val cTap = CommonDeviceActions.normalize(tap)
+        val cDouble = CommonDeviceActions.normalize(doubleTap)
+        val cTriple = CommonDeviceActions.normalize(tripleTap)
+        val cForward = CommonDeviceActions.normalize(swipeForward)
+        val cBackward = CommonDeviceActions.normalize(swipeBackward)
+        val cLong = CommonDeviceActions.normalize(longPress)
+
+        val finalMac = dev?.macAddress ?: resolvedMac
         val entityToSave = (dev ?: BluetoothDeviceEntity(
-            macAddress = resolvedMac,
+            macAddress = finalMac,
             name = "Meizu MYVU AR",
             deviceType = BluetoothDeviceType.SMART_GLASSES.name
         )).copy(
-            macAddress = dev?.macAddress ?: resolvedMac,
-            tap1Action = tap,
-            tap2Action = doubleTap,
-            tap3Action = tripleTap,
-            swipeForwardAction = swipeForward,
-            swipeBackwardAction = swipeBackward,
-            longPressAction = longPress,
+            macAddress = finalMac,
+            deviceType = BluetoothDeviceType.SMART_GLASSES.name,
+            tap1Action = cTap,
+            tap2Action = cDouble,
+            tap3Action = cTriple,
+            swipeForwardAction = cForward,
+            swipeBackwardAction = cBackward,
+            longPressAction = cLong,
             actionButtonAction = actionButton,
             hudBrightness = hudBrightness,
             notificationMode = notificationMode,
@@ -687,16 +1063,11 @@ class BluetoothDeviceManager private constructor(private val context: Context) {
         )
         dao.insertOrUpdate(entityToSave)
 
-        Prefs.setTouchpadTapAction(context, tap)
-        Prefs.setTouchpadDoubleTapAction(context, doubleTap)
-        Prefs.setTouchpadTripleTapAction(context, tripleTap)
-        Prefs.setTouchpadSwipeForwardAction(context, swipeForward)
-        Prefs.setTouchpadSwipeBackwardAction(context, swipeBackward)
-        Prefs.setTouchpadLongPressAction(context, longPress)
-        Prefs.setGlassesActionButtonAction(context, actionButton)
-        if (resolvedMac.isNotBlank()) {
-            Prefs.setTargetMac(context, resolvedMac)
+        if (!finalMac.equals(PLACEHOLDER_GLASSES_MAC, ignoreCase = true)) {
+            dao.deleteDevice(PLACEHOLDER_GLASSES_MAC)
+            Prefs.setTargetMac(context, finalMac)
         }
+        syncPrefsFromGlasses(entityToSave)
         refreshActiveDevice()
     }
 
@@ -705,8 +1076,8 @@ class BluetoothDeviceManager private constructor(private val context: Context) {
         dao.insertOrUpdate(
             dev.copy(
                 notificationMode = notificationMode,
-                autoReadNotifications = (notificationMode == com.myvu.client.data.DeviceNotificationMode.AUDIO_ONLY.name ||
-                        notificationMode == com.myvu.client.data.DeviceNotificationMode.BOTH.name)
+                autoReadNotifications = (notificationMode == DeviceNotificationMode.AUDIO_ONLY.name ||
+                    notificationMode == DeviceNotificationMode.BOTH.name)
             )
         )
         refreshActiveDevice()
@@ -775,7 +1146,10 @@ class BluetoothDeviceManager private constructor(private val context: Context) {
             Prefs.setPrimaryDeviceMac(context, mac)
             val dev = dao.getDevice(mac)
             if (dev?.deviceType == BluetoothDeviceType.SMART_GLASSES.name) {
-                Prefs.setTargetMac(context, mac)
+                if (!mac.equals(PLACEHOLDER_GLASSES_MAC, ignoreCase = true)) {
+                    Prefs.setTargetMac(context, mac)
+                }
+                syncPrefsFromGlasses(dev)
             }
             LogBus.log("BluetoothDeviceManager -> Set primary device: ${dev?.name ?: mac} ($mac)")
             refreshActiveDevice()
@@ -806,11 +1180,11 @@ class BluetoothDeviceManager private constructor(private val context: Context) {
      */
     suspend fun connectDeviceWithCleanSwitch(targetDevice: BluetoothDeviceEntity, onComplete: ((Boolean) -> Unit)? = null) {
         try {
+            stopScanning()
             val currentActive = dao.getActiveConnectedDevice()
-            val isDifferentDevice = currentActive != null && !currentActive.macAddress.equals(targetDevice.macAddress, ignoreCase = true)
 
             // Step 1: Disconnect and disable services of the previous device
-            if (isDifferentDevice && currentActive != null) {
+            if (currentActive != null && !currentActive.macAddress.equals(targetDevice.macAddress, ignoreCase = true)) {
                 LogBus.log("BluetoothDeviceManager -> Clean Switch: Disconnecting previous device ${currentActive.name} (${currentActive.macAddress})")
 
                 // Disable previous glasses connection if it was active
@@ -843,16 +1217,20 @@ class BluetoothDeviceManager private constructor(private val context: Context) {
             when (targetDevice.deviceType) {
                 BluetoothDeviceType.SMART_GLASSES.name -> {
                     Prefs.setAutoReconnectEnabled(context, true)
-                    Prefs.setTargetMac(context, targetDevice.macAddress)
+                    val macToConnect = targetDevice.macAddress.takeUnless { it.equals(PLACEHOLDER_GLASSES_MAC, ignoreCase = true) }.orEmpty()
+                    Prefs.setTargetMac(context, macToConnect)
                     val startIntent = Intent(context, MyvuService::class.java).apply {
                         action = MyvuService.ACTION_START
-                        putExtra(MyvuService.EXTRA_MAC, targetDevice.macAddress)
+                        if (macToConnect.isNotEmpty()) putExtra(MyvuService.EXTRA_MAC, macToConnect)
                         putExtra(MyvuService.EXTRA_USER_INITIATED, true)
                     }
                     ContextCompat.startForegroundService(context, startIntent)
                 }
                 else -> {
-                    // Classic Bluetooth Audio (Headphones / Earbuds / Generic Wearable)
+                    // Classic Bluetooth Audio (Headphones / Earbuds / Generic Wearable):
+                    // Stop background glasses auto-reconnect so radio stays low-power while headphones are primary.
+                    Prefs.setAutoReconnectEnabled(context, false)
+                    ServiceWatchdogReceiver.cancelWatchdog(context)
                     val adapter = bluetoothAdapter
                     if (adapter != null && adapter.isEnabled) {
                         try {
@@ -864,6 +1242,10 @@ class BluetoothDeviceManager private constructor(private val context: Context) {
                     }
                     dao.markOthersDisconnected(targetDevice.macAddress)
                     dao.updateConnectionState(targetDevice.macAddress, true)
+                    dao.setPrimaryDevice(targetDevice.macAddress)
+                    Prefs.setPrimaryDeviceMac(context, targetDevice.macAddress)
+                    MyvuService.ensureStartedForHeadphones(context)
+                    MyvuService.reclaimMediaSessionPriority()
                 }
             }
 
@@ -878,12 +1260,20 @@ class BluetoothDeviceManager private constructor(private val context: Context) {
     fun getAllDevicesFlow() = dao.getAllDevicesFlow()
 
     companion object {
+        const val PLACEHOLDER_GLASSES_MAC = "MYVU-GLASSES-01"
+        const val DEFAULT_HEADPHONES_MAC = "HEADPHONES-DEFAULT"
+
         @Volatile
         private var INSTANCE: BluetoothDeviceManager? = null
 
         fun getInstance(context: Context): BluetoothDeviceManager {
-            return INSTANCE ?: synchronized(this) {
-                INSTANCE ?: BluetoothDeviceManager(context.applicationContext).also { INSTANCE = it }
+            val appCtx = context.applicationContext
+            val current = INSTANCE
+            if (current != null && current.context === appCtx) return current
+            return synchronized(this) {
+                val checked = INSTANCE
+                if (checked != null && checked.context === appCtx) checked
+                else BluetoothDeviceManager(appCtx).also { INSTANCE = it }
             }
         }
 
@@ -947,7 +1337,7 @@ class BluetoothDeviceManager private constructor(private val context: Context) {
             return BluetoothDeviceType.GENERIC
         }
 
-        const val SCAN_TIMEOUT_MS: Long = 12000L
+        const val SCAN_TIMEOUT_MS: Long = 10000L
 
         fun parseAppleBatteryArgs(args: Array<*>?): Int? {
             if (args == null || args.size < 3) return null

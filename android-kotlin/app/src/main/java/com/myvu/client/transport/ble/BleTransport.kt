@@ -120,11 +120,12 @@ open class BleTransport(
 
     private fun retryTransientFailure(status: Int): Boolean {
         if (isReady || disconnectReported) return false
-        if ((status != GATT_ERROR_133 && status != GATT_TIMEOUT_147) || connectAttempts >= MAX_CONNECT_ATTEMPTS) {
+        val maxAttempts = maxAttemptsForDisconnectStatus(status)
+        if (maxAttempts <= 0 || connectAttempts >= maxAttempts) {
             return false
         }
         connectAttempts++
-        LogBus.warn("BLE connect failed with status=$status -- retrying ($connectAttempts/$MAX_CONNECT_ATTEMPTS)")
+        LogBus.warn("BLE connect failed with status=$status -- retrying ($connectAttempts/$maxAttempts)")
         queue.clear()
         gatt?.close()
         gatt = null
@@ -403,11 +404,18 @@ open class BleTransport(
         private const val PREFERRED_MTU = 517
         private const val DISCOVER_DELAY_MS = 600L
         private const val LIVENESS_CHECK_MS = 1500L
-        private const val GATT_ERROR_133 = 133
-        private const val GATT_TIMEOUT_147 = 147
-        private const val MAX_CONNECT_ATTEMPTS = 3
+        internal const val GATT_ERROR_133 = 133
+        internal const val GATT_TIMEOUT_147 = 147
+        internal const val MAX_CONNECT_ATTEMPTS = 3
+        internal const val MAX_TIMEOUT_147_ATTEMPTS = 1
         private const val RETRY_DELAY_MS = 1000L
         private const val MAX_CONSECUTIVE_WRITE_FAILURES = 4
+
+        internal fun maxAttemptsForDisconnectStatus(status: Int): Int = when (status) {
+            GATT_TIMEOUT_147 -> MAX_TIMEOUT_147_ATTEMPTS
+            GATT_ERROR_133 -> MAX_CONNECT_ATTEMPTS
+            else -> 0
+        }
 
         private fun describeDisconnect(status: Int): String {
             return when (status) {

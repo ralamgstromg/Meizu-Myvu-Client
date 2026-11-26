@@ -1,10 +1,14 @@
 package com.myvu.client.app
 
 import android.content.Context
-import org.robolectric.RuntimeEnvironment
 import com.myvu.client.app.feature.GlassGesture
 import com.myvu.client.app.feature.TouchGestureManager
 import com.myvu.client.core.Prefs
+import com.myvu.client.data.BluetoothDeviceEntity
+import com.myvu.client.data.BluetoothDeviceType
+import com.myvu.client.database.AppDatabase
+import com.myvu.client.service.BluetoothDeviceManager
+import kotlinx.coroutines.runBlocking
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -13,12 +17,14 @@ import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
 
 /**
  * Characterization tests for the glasses input policy owned by [GlassesEventHandler]:
- * AI button / wake word routing and the touchpad gesture executor.
+ * AI button / wake word routing, per-device DB gesture resolution, and touchpad gesture executor.
  */
+@Suppress("DEPRECATION")
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class GlassesEventHandlerPolicyTest {
@@ -46,6 +52,12 @@ class GlassesEventHandlerPolicyTest {
     @Before
     fun setUp() {
         context = RuntimeEnvironment.getApplication()
+        android.preference.PreferenceManager.getDefaultSharedPreferences(context).edit().clear().apply()
+        runBlocking {
+            val dao = AppDatabase.getInstance(context).bluetoothDeviceDao()
+            dao.getAllDevices().forEach { dao.deleteDevice(it.macAddress) }
+            BluetoothDeviceManager.getInstance(context).refreshActiveDevice()
+        }
         TouchGestureManager.resetDebounceForTesting()
         router = InboundRouter { _, _, _ -> }
         delegate = RecordingDelegate()
@@ -147,6 +159,59 @@ class GlassesEventHandlerPolicyTest {
     }
 
     @Test
+    fun perDeviceGlassesConfigInRoomOverridesPrefsForDoubleAndTripleTap() = runBlocking {
+        val mac = "AA:BB:CC:DD:EE:01"
+        val dao = AppDatabase.getInstance(context).bluetoothDeviceDao()
+        Prefs.setTouchpadDoubleTapAction(context, "NONE")
+        Prefs.setTouchpadTripleTapAction(context, "NONE")
+        dao.insertOrUpdate(
+            BluetoothDeviceEntity(
+                macAddress = mac,
+                name = "MYVU Custom",
+                deviceType = BluetoothDeviceType.SMART_GLASSES.name,
+                isConnected = true,
+                tap2Action = "ZEN_MODE",
+                tap3Action = "TOGGLE_MIRROR",
+                actionButtonAction = "LAUNCH_GEMINI"
+            )
+        )
+        BluetoothDeviceManager.getInstance(context).refreshActiveDevice()
+
+        val zenBefore = Prefs.zenModeEnabled(context)
+        val mirrorBefore = Prefs.mirrorEnabled(context)
+
+        handler.handleGesture(GlassGesture.DOUBLE_TAP)
+        TouchGestureManager.resetDebounceForTesting()
+        handler.handleGesture(GlassGesture.TRIPLE_TAP)
+
+        assertEquals(!zenBefore, Prefs.zenModeEnabled(context))
+        assertEquals(!mirrorBefore, Prefs.mirrorEnabled(context))
+        assertEquals("LAUNCH_GEMINI", TouchGestureManager.getActionButtonMapping(context))
+    }
+
+    @Test
+    fun tripleTapFromTouchGestureCode3ExecutesConfiguredTripleTapActionNotAiButton() = runBlocking {
+        val mac = "AA:BB:CC:DD:EE:02"
+        val dao = AppDatabase.getInstance(context).bluetoothDeviceDao()
+        dao.insertOrUpdate(
+            BluetoothDeviceEntity(
+                macAddress = mac,
+                name = "MYVU Triple",
+                deviceType = BluetoothDeviceType.SMART_GLASSES.name,
+                isConnected = true,
+                tap3Action = "WEATHER_SYNC",
+                actionButtonAction = "VOICE_AI_FIXED"
+            )
+        )
+        BluetoothDeviceManager.getInstance(context).refreshActiveDevice()
+
+        router.handle("{\"action\":\"sync_glass_event\",\"value\":[{\"action_name\":\"touch_gesture\",\"action_value\":3}]}")
+
+        assertEquals(1, delegate.weatherRefreshCount)
+        assertTrue(delegate.triggers.isEmpty())
+    }
+
+    @Test
     fun doubleTapConfirmsPendingSensitiveActionAndShowsResult() {
         val gate = com.myvu.client.ai.SensitiveActionGate
         val confirming = GlassesEventHandler(context, router, delegate, kotlinx.coroutines.Dispatchers.Unconfined)
@@ -190,7 +255,6 @@ class GlassesEventHandlerPolicyTest {
         handler.handleGesture(GlassGesture.SWIPE_FORWARD)
 
         assertEquals(0, delegate.weatherRefreshCount)
-        // JSONObject escapes "/" as "\/" in the notification payload: "(2\/3) ...".
         assertTrue(delegate.sentActions.single().contains("\"content\":\"(2\\/"))
     }
 }

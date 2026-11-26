@@ -43,7 +43,23 @@ object SpeechAudioSession {
             val app = context.applicationContext
             appContext = app
             refs++
-            if (refs == 1) beginLocked(app)
+            if (refs == 1 && !beginLocked(app)) {
+                refs = 0
+                return
+            }
+            val due = SystemClock.uptimeMillis() + holdMs
+            if (due > deadlineUptime) {
+                deadlineUptime = due
+                handler.removeCallbacks(watchdog)
+                handler.postAtTime(watchdog, due)
+            }
+        }
+    }
+
+    /** Extends the safety watchdog when an already-queued utterance actually starts speaking. */
+    fun extendHold(holdMs: Long) {
+        synchronized(lock) {
+            if (refs <= 0) return
             val due = SystemClock.uptimeMillis() + holdMs
             if (due > deadlineUptime) {
                 deadlineUptime = due
@@ -75,10 +91,11 @@ object SpeechAudioSession {
         Prefs.clearSpeechVolumeRecovery(app)
     }
 
-    private fun beginLocked(app: Context) {
-        val am = app.getSystemService(AudioManager::class.java) ?: return
-        if (am.mode != AudioManager.MODE_NORMAL) return
+    private fun beginLocked(app: Context): Boolean {
+        val am = app.getSystemService(AudioManager::class.java) ?: return false
+        if (am.mode != AudioManager.MODE_NORMAL) return false
 
+        var active = false
         if (Prefs.notifDuckEnabled(app)) {
             val request = AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN_TRANSIENT_MAY_DUCK)
                 .setAudioAttributes(
@@ -92,14 +109,19 @@ object SpeechAudioSession {
                 .build()
             if (am.requestAudioFocus(request) == AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
                 focusRequest = request
+                active = true
             } else {
                 // Denied (e.g. a call holds focus): speak without boosting.
                 LogBus.log("SpeechAudioSession: audio focus denied, notification spoken without boost")
-                return
+                return false
             }
         }
 
-        if (Prefs.notifBoostEnabled(app)) raiseLocked(app, am)
+        if (Prefs.notifBoostEnabled(app)) {
+            raiseLocked(app, am)
+            if (savedLevel >= 0) active = true
+        }
+        return active
     }
 
     private fun raiseLocked(app: Context, am: AudioManager) {

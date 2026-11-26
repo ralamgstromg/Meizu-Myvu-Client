@@ -836,6 +836,8 @@ object Prefs {
     // --- Audio Routing para Gemini ---
 
     private const val KEY_GEMINI_FORCE_SCO = "gemini_force_sco"
+    private const val KEY_GEMINI_KEEP_LIVE_AUDIO_ON_SCREEN_OFF = "gemini_keep_live_audio_on_screen_off"
+    private const val KEY_GEMINI_LIVE_TIMEOUT_MINUTES = "gemini_live_timeout_min"
 
     @JvmStatic
     fun isGeminiForceScoEnabled(c: Context): Boolean {
@@ -845,6 +847,26 @@ object Prefs {
     @JvmStatic
     fun setGeminiForceScoEnabled(c: Context, enabled: Boolean) {
         prefs(c).edit().putBoolean(KEY_GEMINI_FORCE_SCO, enabled).apply()
+    }
+
+    @JvmStatic
+    fun isGeminiKeepLiveAudioOnScreenOff(c: Context): Boolean {
+        return prefs(c).getBoolean(KEY_GEMINI_KEEP_LIVE_AUDIO_ON_SCREEN_OFF, true)
+    }
+
+    @JvmStatic
+    fun setGeminiKeepLiveAudioOnScreenOff(c: Context, enabled: Boolean) {
+        prefs(c).edit().putBoolean(KEY_GEMINI_KEEP_LIVE_AUDIO_ON_SCREEN_OFF, enabled).apply()
+    }
+
+    @JvmStatic
+    fun geminiLiveScoTimeoutMinutes(c: Context): Int {
+        return prefs(c).getInt(KEY_GEMINI_LIVE_TIMEOUT_MINUTES, 15).coerceIn(1, 60)
+    }
+
+    @JvmStatic
+    fun setGeminiLiveScoTimeoutMinutes(c: Context, minutes: Int) {
+        prefs(c).edit().putInt(KEY_GEMINI_LIVE_TIMEOUT_MINUTES, minutes.coerceIn(1, 60)).apply()
     }
 
     // --- Temporizador de Bloqueo de Pantalla tras Acciones ---

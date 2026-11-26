@@ -64,4 +64,17 @@ class IdleResourceOptimizationTest {
         assertEquals("enableNotifications(0x2013)", failed[0].first)
         assertTrue(failed[0].second.contains("no GATT connection"))
     }
+
+    @Test
+    fun connectionManagerTransitionsToPassiveBleScanAfterTwoFastAttempts() {
+        assertEquals(2, ConnectionManager.MAX_FAST_RECONNECT_ATTEMPTS)
+    }
+
+    @Test
+    fun stopScanningWhenIdleCompletesWithoutError() {
+        val mgr = BluetoothDeviceManager.getInstance(context)
+        assertFalse(mgr.isScanning.value)
+        mgr.stopScanning()
+        assertFalse(mgr.isScanning.value)
+    }
 }

@@ -1,6 +1,8 @@
 package com.myvu.client.core
 
 import android.media.AudioManager
+import android.os.Looper
+import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -57,6 +59,21 @@ class SpeechAudioSessionTest {
     }
 
     @Test
+    fun extendHoldDelaysWatchdogExpiration() {
+        SpeechAudioSession.acquire(ctx, holdMs = 1_000)
+        assertEquals(12, music())
+
+        // Simulate queued utterance starting speaking and extending hold by 6s
+        SpeechAudioSession.extendHold(6_000)
+        shadowOf(Looper.getMainLooper()).idleFor(3_000, TimeUnit.MILLISECONDS)
+        // Still boosted at 3s because hold was extended past 1s
+        assertEquals(12, music())
+
+        SpeechAudioSession.release()
+        assertEquals(3, music())
+    }
+
+    @Test
     fun leavesVolumeAloneWhenUserChangedItDuringSpeech() {
         SpeechAudioSession.acquire(ctx, holdMs = 5_000)
         am.setStreamVolume(AudioManager.STREAM_MUSIC, 7, 0)
@@ -77,11 +94,14 @@ class SpeechAudioSessionTest {
     }
 
     @Test
-    fun doesNothingDuringCommunicationMode() {
+    fun doesNothingDuringCommunicationModeWithoutArmingWatchdog() {
         am.mode = AudioManager.MODE_IN_COMMUNICATION
 
-        SpeechAudioSession.acquire(ctx, holdMs = 5_000)
+        SpeechAudioSession.acquire(ctx, holdMs = 1_000)
         assertEquals(3, music())
+        assertNull(shadowOf(am).lastAbandonedAudioFocusRequest)
+
+        shadowOf(Looper.getMainLooper()).idleFor(2_000, TimeUnit.MILLISECONDS)
         assertNull(shadowOf(am).lastAbandonedAudioFocusRequest)
 
         SpeechAudioSession.release()

@@ -16,6 +16,7 @@ import android.os.SystemClock
 import android.provider.MediaStore
 import android.view.KeyEvent
 import com.myvu.client.service.MirrorNotificationListener
+import com.myvu.client.service.MyvuService
 import com.myvu.client.ui.SendTrampolineActivity
 import com.myvu.client.core.LockScreenHelper
 import com.myvu.client.core.LogBus
@@ -68,13 +69,15 @@ object MediaPlaybackHelper {
     private val VLC_PACKAGES = listOf("org.videolan.vlc")
 
     /**
-     * Obtiene el MediaController activo más relevante utilizando MediaSessionManager.
+     * Obtiene el MediaController externo más relevante utilizando MediaSessionManager,
+     * excluyendo la propia sesión puente de MYVU para evitar bucles.
      */
     fun getActiveController(context: Context): MediaController? {
         return try {
             val mm = context.getSystemService(Context.MEDIA_SESSION_SERVICE) as? MediaSessionManager ?: return null
             val comp = ComponentName(context, MirrorNotificationListener::class.java)
-            val controllers = mm.getActiveSessions(comp) ?: return null
+            val controllers = mm.getActiveSessions(comp)
+                .filter { it.packageName != context.packageName }
             if (controllers.isEmpty()) return null
 
             // Priorizar el que esté reproduciendo activamente
@@ -163,7 +166,7 @@ object MediaPlaybackHelper {
             }
         }
 
-        // Fallback vía KeyEvent
+        // Fallback vía KeyEvent protegido contra reingreso a MyvuService
         val keyCode = when (action) {
             PlaybackAction.PLAY -> KeyEvent.KEYCODE_MEDIA_PLAY
             PlaybackAction.PAUSE -> KeyEvent.KEYCODE_MEDIA_PAUSE
@@ -383,8 +386,10 @@ object MediaPlaybackHelper {
         val now = SystemClock.uptimeMillis()
         val down = KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0)
         val up = KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0)
-        am.dispatchMediaKeyEvent(down)
-        am.dispatchMediaKeyEvent(up)
+        MyvuService.suppressExternalMediaButtonLoop {
+            am.dispatchMediaKeyEvent(down)
+            am.dispatchMediaKeyEvent(up)
+        }
         LogBus.log("MediaPlaybackHelper -> Sent media key $keyCode")
     }
 

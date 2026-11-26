@@ -8,17 +8,26 @@ import android.app.NotificationManager
 import android.app.PendingIntent
 import android.app.Service
 import android.content.BroadcastReceiver
+import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
+import android.media.AudioAttributes
+import android.media.AudioManager
 import android.media.session.MediaSession
+import android.media.session.PlaybackState
 import android.os.Binder
 import android.os.Build
+import android.os.Handler
 import android.os.IBinder
+import android.os.Looper
+import android.os.SystemClock
+import android.view.KeyEvent
 import androidx.core.content.ContextCompat
 import com.myvu.client.app.feature.GlassGesture
+import com.myvu.client.audio.GeminiAudioRouter
 import com.myvu.client.core.LogBus
 import com.myvu.client.core.Prefs
 import com.myvu.client.core.TextToSpeechHelper
@@ -29,25 +38,44 @@ import com.myvu.client.ui.ConnectActivity
 import java.lang.ref.WeakReference
 
 /**
- * Holds the glasses connection for as long as the user wants it up.
- *
- * A foreground service is not optional here: the link must survive the app
- * being backgrounded and the screen locking, and the glasses drop the app relay
- * (then re-request it) whenever the phone side goes quiet.
+ * Holds the glasses connection for as long as the user wants it up, and hosts the
+ * MediaSession bridge for Bluetooth headphones/earbuds/peripherals when glasses are idle or
+ * when a non-glasses device is marked as Primary.
  */
 class MyvuService : Service(), ConnectionManager.Listener {
 
     private var connection: ConnectionManager? = null
     private var mediaSession: MediaSession? = null
+    private var mediaPriorityClaimedForSession = false
     private var screenOffReceiverRegistered = false
     private var lastState: ConnectionState = ConnectionState.IDLE
     private var lastError: AppError? = null
 
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var lastHookTime = 0L
+    private var hookTapCount = 0
+    private val hookRunnable = Runnable {
+        val count = hookTapCount
+        hookTapCount = 0
+        lastHookTime = 0L
+        val gesture = when {
+            count >= 3 -> GlassGesture.TRIPLE_TAP
+            count == 2 -> GlassGesture.DOUBLE_TAP
+            else -> GlassGesture.TAP
+        }
+        LogBus.log("Bluetooth media button -> $gesture (tap count=$count)")
+        connection?.executeGesture(gesture, gesture.code)
+    }
+
     private val screenOffReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == Intent.ACTION_SCREEN_OFF) {
-                LogBus.log("MyvuService -> Screen off detected: releasing Bluetooth SCO audio and stopping scans")
-                com.myvu.client.app.feature.TouchGestureManager.releaseBluetoothSco(this@MyvuService)
+                if (GeminiAudioRouter.shouldPreserveAudioOnScreenOff(this@MyvuService)) {
+                    LogBus.log("MyvuService -> Screen off: preserving active Gemini Bluetooth audio session (mode=${GeminiAudioRouter.currentMode()})")
+                } else {
+                    LogBus.log("MyvuService -> Screen off detected: releasing Bluetooth SCO audio and stopping scans")
+                    com.myvu.client.app.feature.TouchGestureManager.releaseBluetoothSco(this@MyvuService)
+                }
                 try {
                     BluetoothDeviceManager.getInstance(this@MyvuService).stopScanning()
                 } catch (e: Exception) {
@@ -73,6 +101,7 @@ class MyvuService : Service(), ConnectionManager.Listener {
         setupMediaSession()
         // No inicializar TTS en frío: se enlaza de forma perezosa cuando realmente se hable.
         val bdm = BluetoothDeviceManager.getInstance(this)
+        bdm.syncPairedDevices()
         applyIdleResourceState(bdm.hasAnyConnectedDevice())
         AutoSendAccessibilityService.checkAndRestoreOrNotify(this)
         try {
@@ -88,6 +117,10 @@ class MyvuService : Service(), ConnectionManager.Listener {
 
         if (ACTION_STOP == action) {
             LogBus.log("MyvuService -> Received ACTION_STOP: performing total disconnection and full service inactivation")
+            // Satisfy startForegroundService() contract on API 26+ before stopping so Android never throws ForegroundServiceDidNotStartInTimeException.
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                startInForeground("Desconectando...")
+            }
             Prefs.setAutoReconnectEnabled(this, false)
             ServiceWatchdogReceiver.cancelWatchdog(this)
             ContextualHudWorker.cancel(this)
@@ -107,9 +140,10 @@ class MyvuService : Service(), ConnectionManager.Listener {
             try {
                 mediaSession?.isActive = false
                 mediaSession?.release()
-            } catch (e: Throwable) {
-                LogBus.trace("MyvuService -> MediaSession release on stop: ${e.message}")
+            } catch (ignored: Throwable) {
+                LogBus.trace("MyvuService -> MediaSession release on stop: ${ignored.message}")
             }
+            mediaPriorityClaimedForSession = false
             mediaSession = null
             connection?.stop()
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
@@ -122,20 +156,33 @@ class MyvuService : Service(), ConnectionManager.Listener {
             return START_NOT_STICKY
         }
 
-        if (!startInForeground("Conectando...")) {
+        val initialStatus = if (ACTION_START_HEADPHONE_SESSION == action) {
+            "Dispositivo Bluetooth activo"
+        } else {
+            "Conectando..."
+        }
+        if (!startInForeground(initialStatus)) {
             stopSelf(startId)
             return START_NOT_STICKY
         }
 
-        if (Intent.ACTION_MEDIA_BUTTON == action && intent != null) {
+        if (ACTION_START_HEADPHONE_SESSION == action) {
+            LogBus.log("MyvuService -> Headphone/peripheral audio session active (MediaSession ready without glasses scan)")
+            applyIdleResourceState(true)
+            reclaimMediaButtonPriorityIfIdle(force = true)
+            refreshNotification()
+            return START_STICKY
+        }
+
+        if (Intent.ACTION_MEDIA_BUTTON == action) {
             val event = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT, android.view.KeyEvent::class.java)
+                intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT, KeyEvent::class.java)
             } else {
                 @Suppress("DEPRECATION")
-                intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT) as? android.view.KeyEvent
+                intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT) as? KeyEvent
             }
-            if (event != null && event.action == android.view.KeyEvent.ACTION_DOWN) {
-                mediaSession?.controller?.dispatchMediaButtonEvent(event)
+            if (event != null) {
+                handleMediaKeyEvent(event)
             }
             return START_STICKY
         }
@@ -144,7 +191,8 @@ class MyvuService : Service(), ConnectionManager.Listener {
             LogBus.log("MyvuService -> Retrying connection from notification action")
             Prefs.setAutoReconnectEnabled(this, true)
             connection?.clearLastError()
-            val mac = Prefs.targetMac(this).trim().ifEmpty { null }
+            val mac = Prefs.targetMac(this).trim()
+                .takeUnless { it.isEmpty() || it.equals(BluetoothDeviceManager.PLACEHOLDER_GLASSES_MAC, ignoreCase = true) }
             if (mac != null) connection?.start(mac) else connection?.startAutoSearch()
             return START_STICKY
         }
@@ -159,15 +207,18 @@ class MyvuService : Service(), ConnectionManager.Listener {
                 return START_NOT_STICKY
             }
 
-            val mac = if (intent != null && intent.hasExtra(EXTRA_MAC)) {
-                intent.getStringExtra(EXTRA_MAC)?.trim()?.ifEmpty { null }
+            val rawMac = if (intent != null && intent.hasExtra(EXTRA_MAC)) {
+                intent.getStringExtra(EXTRA_MAC)?.trim()
             } else {
-                Prefs.targetMac(this).trim().ifEmpty { null }
+                Prefs.targetMac(this).trim()
+            }
+            val mac = rawMac?.takeUnless {
+                it.isEmpty() || it.equals(BluetoothDeviceManager.PLACEHOLDER_GLASSES_MAC, ignoreCase = true)
             }
             if (!mac.isNullOrEmpty()) {
                 connection?.start(mac)
             } else {
-                // No MAC supplied -> discover the glasses over BLE (auto search).
+                // No valid MAC supplied -> discover the glasses over BLE (auto search).
                 connection?.startAutoSearch()
             }
         }
@@ -251,7 +302,7 @@ class MyvuService : Service(), ConnectionManager.Listener {
             "Conexión con gafas",
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "Mantiene activo el enlace Bluetooth con las gafas MYVU"
+            description = "Mantiene activo el enlace Bluetooth con las gafas MYVU y dispositivos"
             setShowBadge(false)
         }
         val nm = getSystemService(NotificationManager::class.java)
@@ -267,7 +318,7 @@ class MyvuService : Service(), ConnectionManager.Listener {
         )
 
         val builder = Notification.Builder(this, CHANNEL_ID)
-            .setContentTitle("MYVU glasses")
+            .setContentTitle("MYVU Bluetooth Hub")
             .setContentText(status)
             .setSmallIcon(android.R.drawable.stat_sys_data_bluetooth)
             .setContentIntent(open)
@@ -299,9 +350,13 @@ class MyvuService : Service(), ConnectionManager.Listener {
         val nm = getSystemService(NotificationManager::class.java) ?: return
         val err = lastError
         val passiveWait = connection?.isWaitingPassiveScan() == true
+        val hasNonGlasses = runCatching {
+            BluetoothDeviceManager.getInstance(this).hasConnectedHeadphones()
+        }.getOrDefault(false)
         val text = when {
             passiveWait && lastState != ConnectionState.READY -> "En espera pasiva (bajo consumo)"
             err != null && lastState != ConnectionState.READY -> err.userMessage
+            lastState != ConnectionState.READY && hasNonGlasses -> "Dispositivo Bluetooth activo"
             else -> describe(lastState)
         }
         val showRetry = err != null && lastState != ConnectionState.READY && !passiveWait
@@ -313,11 +368,44 @@ class MyvuService : Service(), ConnectionManager.Listener {
         val keepMediaActive = connActive || hasConnectedDevice
         try {
             mediaSession?.isActive = keepMediaActive
+            if (keepMediaActive) {
+                claimMediaButtonPriorityIfIdle()
+            } else {
+                mediaPriorityClaimedForSession = false
+            }
         } catch (t: Throwable) {
             LogBus.trace("MyvuService -> MediaSession isActive update ignored: ${t.message}")
         }
         if (!hasConnectedDevice && !connActive) {
             TextToSpeechHelper.shutdown()
+        }
+    }
+
+    internal fun reclaimMediaButtonPriorityIfIdle(force: Boolean = false) {
+        if (force) {
+            mediaPriorityClaimedForSession = false
+        }
+        claimMediaButtonPriorityIfIdle()
+    }
+
+    private fun claimMediaButtonPriorityIfIdle() {
+        if (mediaPriorityClaimedForSession) return
+        val session = mediaSession ?: return
+        val am = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        if (am?.isMusicActive == true) {
+            mediaPriorityClaimedForSession = true
+            return
+        }
+        mediaPriorityClaimedForSession = true
+        runCatching {
+            // Brief STATE_PLAYING -> STATE_PAUSED transition registers MYVU as Android's idle MediaButtonSession
+            // without interrupting active music playback or waking the audio DAC.
+            session.setPlaybackState(buildPlaybackState(PlaybackState.STATE_PLAYING))
+            mainHandler.postDelayed({
+                runCatching {
+                    mediaSession?.setPlaybackState(buildPlaybackState(PlaybackState.STATE_PAUSED))
+                }
+            }, 120L)
         }
     }
 
@@ -345,113 +433,185 @@ class MyvuService : Service(), ConnectionManager.Listener {
         return binder
     }
 
+    internal fun handleMediaKeyEvent(event: KeyEvent): Boolean {
+        if (SystemClock.uptimeMillis() < suppressMediaButtonUntilMs) {
+            return false
+        }
+
+        val supported = when (event.keyCode) {
+            KeyEvent.KEYCODE_HEADSETHOOK,
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+            KeyEvent.KEYCODE_MEDIA_PLAY,
+            KeyEvent.KEYCODE_MEDIA_PAUSE,
+            KeyEvent.KEYCODE_MEDIA_NEXT,
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS,
+            KeyEvent.KEYCODE_MEDIA_STEP_FORWARD,
+            KeyEvent.KEYCODE_MEDIA_STEP_BACKWARD,
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,
+            KeyEvent.KEYCODE_MEDIA_REWIND,
+            KeyEvent.KEYCODE_VOICE_ASSIST,
+            KeyEvent.KEYCODE_ASSIST -> true
+            else -> false
+        }
+        if (!supported) return false
+        if (event.action == KeyEvent.ACTION_UP) return true
+        if (event.action != KeyEvent.ACTION_DOWN) return false
+
+        LogBus.log("Bluetooth media key event received: keyCode=${event.keyCode}")
+
+        val bdm = BluetoothDeviceManager.getInstance(this)
+        val glassesReady = connection?.state == ConnectionState.READY
+
+        // Route to HeadphoneGestureManager when glasses aren't ready OR when a
+        // non-glasses device (headphones or generic BT) is marked as Primary.
+        if (!glassesReady || bdm.isPrimaryDeviceHeadphones()) {
+            if (HeadphoneGestureManager.getInstance(this).onHeadsetButtonEvent(event.keyCode, event.action)) {
+                return true
+            }
+        }
+
+        when (event.keyCode) {
+            KeyEvent.KEYCODE_HEADSETHOOK,
+            KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
+            KeyEvent.KEYCODE_MEDIA_PLAY,
+            KeyEvent.KEYCODE_MEDIA_PAUSE -> {
+                val now = SystemClock.uptimeMillis()
+                mainHandler.removeCallbacks(hookRunnable)
+                if (now - lastHookTime < 450L) {
+                    hookTapCount++
+                } else {
+                    hookTapCount = 1
+                }
+                lastHookTime = now
+                mainHandler.postDelayed(hookRunnable, 350L)
+                return true
+            }
+            KeyEvent.KEYCODE_MEDIA_NEXT -> {
+                LogBus.log("Bluetooth media key NEXT -> SWIPE_FORWARD")
+                connection?.executeGesture(GlassGesture.SWIPE_FORWARD, event.keyCode)
+                return true
+            }
+            KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
+                LogBus.log("Bluetooth media key PREVIOUS -> SWIPE_BACKWARD")
+                connection?.executeGesture(GlassGesture.SWIPE_BACKWARD, event.keyCode)
+                return true
+            }
+            KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
+                connection?.executeGesture(GlassGesture.SWIPE_FORWARD, event.keyCode)
+                return true
+            }
+            KeyEvent.KEYCODE_MEDIA_REWIND -> {
+                connection?.executeGesture(GlassGesture.SWIPE_BACKWARD, event.keyCode)
+                return true
+            }
+            KeyEvent.KEYCODE_VOICE_ASSIST,
+            KeyEvent.KEYCODE_ASSIST -> {
+                if (GeminiAudioRouter.isLiveSessionActive()) {
+                    GeminiAudioRouter.stopSession(this, "media_voice_assist_toggle")
+                    return true
+                }
+                connection?.executeGesture(GlassGesture.LONG_PRESS, event.keyCode)
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun buildPlaybackState(state: Int): PlaybackState {
+        return PlaybackState.Builder()
+            .setActions(
+                PlaybackState.ACTION_PLAY or
+                    PlaybackState.ACTION_PAUSE or
+                    PlaybackState.ACTION_PLAY_PAUSE or
+                    PlaybackState.ACTION_SKIP_TO_NEXT or
+                    PlaybackState.ACTION_SKIP_TO_PREVIOUS or
+                    PlaybackState.ACTION_FAST_FORWARD or
+                    PlaybackState.ACTION_REWIND or
+                    PlaybackState.ACTION_STOP
+            )
+            .setState(state, 0L, 1.0f)
+            .build()
+    }
+
     private fun setupMediaSession() {
         try {
             val session = MediaSession(this, "MyvuGlassesMediaSession")
+            session.setPlaybackToLocal(
+                AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_MEDIA)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                    .build()
+            )
             session.setCallback(object : MediaSession.Callback() {
-                private var lastHookTime = 0L
-                private var hookTapCount = 0
-                private val handler = android.os.Handler(android.os.Looper.getMainLooper())
-                private val hookRunnable = Runnable {
-                    val count = hookTapCount
-                    hookTapCount = 0
-                    val gesture = when {
-                        count >= 3 -> GlassGesture.TRIPLE_TAP
-                        count == 2 -> GlassGesture.DOUBLE_TAP
-                        else -> GlassGesture.TAP
-                    }
-                    LogBus.log("Bluetooth media button -> $gesture (tap count=$count)")
-                    connection?.executeGesture(gesture, gesture.code)
-                }
-
                 override fun onMediaButtonEvent(mediaButtonIntent: Intent): Boolean {
                     val event = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                        mediaButtonIntent.getParcelableExtra(Intent.EXTRA_KEY_EVENT, android.view.KeyEvent::class.java)
+                        mediaButtonIntent.getParcelableExtra(Intent.EXTRA_KEY_EVENT, KeyEvent::class.java)
                     } else {
                         @Suppress("DEPRECATION")
-                        mediaButtonIntent.getParcelableExtra(Intent.EXTRA_KEY_EVENT) as? android.view.KeyEvent
+                        mediaButtonIntent.getParcelableExtra(Intent.EXTRA_KEY_EVENT) as? KeyEvent
                     } ?: return super.onMediaButtonEvent(mediaButtonIntent)
 
-                    if (event.action != android.view.KeyEvent.ACTION_DOWN) {
-                        return true
+                    return if (handleMediaKeyEvent(event)) {
+                        true
+                    } else {
+                        super.onMediaButtonEvent(mediaButtonIntent)
                     }
+                }
 
-                    LogBus.log("Bluetooth media key event received: keyCode=${event.keyCode}")
+                override fun onPlay() {
+                    handleMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY))
+                }
 
-                    // If glasses are not connected, route directly to HeadphoneGestureManager for Bluetooth earbuds/headphones
-                    if (connection?.state != ConnectionState.READY) {
-                        val handled = HeadphoneGestureManager.getInstance(this@MyvuService)
-                            .onHeadsetButtonEvent(event.keyCode, event.action)
-                        if (handled) return true
+                override fun onPause() {
+                    handleMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PAUSE))
+                }
+
+                override fun onSkipToNext() {
+                    handleMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_NEXT))
+                }
+
+                override fun onSkipToPrevious() {
+                    handleMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PREVIOUS))
+                }
+
+                override fun onFastForward() {
+                    handleMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD))
+                }
+
+                override fun onRewind() {
+                    handleMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_REWIND))
+                }
+
+                override fun onStop() {
+                    if (GeminiAudioRouter.isLiveSessionActive()) {
+                        GeminiAudioRouter.stopSession(this@MyvuService, "media_session_stop")
                     }
-                    when (event.keyCode) {
-                        android.view.KeyEvent.KEYCODE_HEADSETHOOK,
-                        android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-                            val now = android.os.SystemClock.uptimeMillis()
-                            handler.removeCallbacks(hookRunnable)
-                            if (now - lastHookTime < 450L) {
-                                hookTapCount++
-                            } else {
-                                hookTapCount = 1
-                            }
-                            lastHookTime = now
-                            handler.postDelayed(hookRunnable, 350L)
-                            return true
-                        }
-                        android.view.KeyEvent.KEYCODE_MEDIA_NEXT -> {
-                            LogBus.log("Bluetooth media key NEXT -> SWIPE_FORWARD / DOUBLE_TAP")
-                            connection?.executeGesture(GlassGesture.SWIPE_FORWARD, event.keyCode)
-                            return true
-                        }
-                        android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
-                            LogBus.log("Bluetooth media key PREVIOUS -> SWIPE_BACKWARD / TRIPLE_TAP")
-                            connection?.executeGesture(GlassGesture.SWIPE_BACKWARD, event.keyCode)
-                            return true
-                        }
-                        android.view.KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
-                            connection?.executeGesture(GlassGesture.SWIPE_FORWARD, event.keyCode)
-                            return true
-                        }
-                        android.view.KeyEvent.KEYCODE_MEDIA_REWIND -> {
-                            connection?.executeGesture(GlassGesture.SWIPE_BACKWARD, event.keyCode)
-                            return true
-                        }
-                        android.view.KeyEvent.KEYCODE_VOICE_ASSIST,
-                        android.view.KeyEvent.KEYCODE_ASSIST -> {
-                            connection?.executeGesture(GlassGesture.LONG_PRESS, event.keyCode)
-                            return true
-                        }
-                    }
-                    return super.onMediaButtonEvent(mediaButtonIntent)
                 }
             })
 
-            val state = android.media.session.PlaybackState.Builder()
-                .setActions(
-                    android.media.session.PlaybackState.ACTION_PLAY or
-                    android.media.session.PlaybackState.ACTION_PAUSE or
-                    android.media.session.PlaybackState.ACTION_PLAY_PAUSE or
-                    android.media.session.PlaybackState.ACTION_SKIP_TO_NEXT or
-                    android.media.session.PlaybackState.ACTION_SKIP_TO_PREVIOUS or
-                    android.media.session.PlaybackState.ACTION_FAST_FORWARD or
-                    android.media.session.PlaybackState.ACTION_REWIND
-                )
-                .setState(android.media.session.PlaybackState.STATE_PAUSED, 0L, 1.0f)
-                .build()
-            session.setPlaybackState(state)
+            session.setPlaybackState(buildPlaybackState(PlaybackState.STATE_PAUSED))
 
-            val mediaButtonIntent = Intent(Intent.ACTION_MEDIA_BUTTON)
-            mediaButtonIntent.setClass(this, MyvuService::class.java)
-            val pendingIntent = PendingIntent.getService(
-                this,
-                0,
-                mediaButtonIntent,
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0
-            )
-            session.setMediaButtonReceiver(pendingIntent)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                session.setMediaButtonBroadcastReceiver(
+                    ComponentName(this@MyvuService, MediaButtonReceiver::class.java)
+                )
+            } else {
+                val mediaButtonIntent = Intent(Intent.ACTION_MEDIA_BUTTON).apply {
+                    setClass(this@MyvuService, MediaButtonReceiver::class.java)
+                }
+                val pendingIntent = PendingIntent.getBroadcast(
+                    this,
+                    0,
+                    mediaButtonIntent,
+                    PendingIntent.FLAG_IMMUTABLE
+                )
+                @Suppress("DEPRECATION")
+                session.setMediaButtonReceiver(pendingIntent)
+            }
+            @Suppress("DEPRECATION")
             session.setFlags(
                 MediaSession.FLAG_HANDLES_MEDIA_BUTTONS or
-                MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS
+                    MediaSession.FLAG_HANDLES_TRANSPORT_CONTROLS
             )
 
             // Inicia inactiva hasta que exista algún dispositivo Bluetooth conectado.
@@ -465,6 +625,7 @@ class MyvuService : Service(), ConnectionManager.Listener {
 
     override fun onDestroy() {
         LogBus.log("service stopping")
+        mainHandler.removeCallbacksAndMessages(null)
         if (screenOffReceiverRegistered) {
             try {
                 unregisterReceiver(screenOffReceiver)
@@ -487,6 +648,7 @@ class MyvuService : Service(), ConnectionManager.Listener {
         } catch (ignored: Throwable) {
             LogBus.trace("MyvuService -> MediaSession release onDestroy ignored: ${ignored.message}")
         }
+        mediaPriorityClaimedForSession = false
         mediaSession = null
         serviceInstance = null
         active = null
@@ -496,6 +658,7 @@ class MyvuService : Service(), ConnectionManager.Listener {
 
     companion object {
         const val ACTION_START: String = "com.myvu.client.START"
+        const val ACTION_START_HEADPHONE_SESSION: String = "com.myvu.client.START_HEADPHONE_SESSION"
         const val ACTION_STOP: String = "com.myvu.client.STOP"
         const val ACTION_RETRY_CONNECTION: String = "com.myvu.client.RETRY_CONNECTION"
         const val EXTRA_MAC: String = "mac"
@@ -504,6 +667,9 @@ class MyvuService : Service(), ConnectionManager.Listener {
         private const val CHANNEL_ID = "myvu_connection"
         private const val NOTIFICATION_ID = 1
         private const val RETRY_REQUEST_CODE = 102
+
+        @Volatile
+        private var suppressMediaButtonUntilMs: Long = 0L
 
         @Volatile
         private var serviceInstance: WeakReference<MyvuService>? = null
@@ -517,8 +683,58 @@ class MyvuService : Service(), ConnectionManager.Listener {
         }
 
         @JvmStatic
+        fun reclaimMediaSessionPriority() {
+            val svc = serviceInstance?.get() ?: return
+            svc.mainHandler.post {
+                svc.applyIdleResourceState(true)
+                svc.reclaimMediaButtonPriorityIfIdle(force = true)
+            }
+        }
+
+        @JvmStatic
         fun syncIdleResources(hasConnectedDevice: Boolean) {
             serviceInstance?.get()?.applyIdleResourceState(hasConnectedDevice)
+        }
+
+        @JvmStatic
+        fun suppressExternalMediaButtonLoop(windowMs: Long = 250L, block: () -> Unit) {
+            suppressMediaButtonUntilMs = SystemClock.uptimeMillis() + windowMs
+            block()
+        }
+
+        @JvmStatic
+        fun dispatchExternalMediaButton(context: Context, event: KeyEvent): Boolean {
+            if (SystemClock.uptimeMillis() < suppressMediaButtonUntilMs) return false
+            val running = serviceInstance?.get()
+            if (running != null) {
+                return running.handleMediaKeyEvent(event)
+            }
+            if (event.action == KeyEvent.ACTION_DOWN &&
+                BluetoothDeviceManager.getInstance(context).hasConnectedHeadphones()
+            ) {
+                return HeadphoneGestureManager.getInstance(context)
+                    .onHeadsetButtonEvent(event.keyCode, event.action)
+            }
+            return false
+        }
+
+        @JvmStatic
+        fun ensureStartedForHeadphones(context: Context) {
+            val running = serviceInstance?.get()
+            if (running != null) {
+                running.applyIdleResourceState(true)
+                running.refreshNotification()
+                return
+            }
+            val appContext = context.applicationContext
+            val intent = Intent(appContext, MyvuService::class.java).apply {
+                action = ACTION_START_HEADPHONE_SESSION
+            }
+            try {
+                ContextCompat.startForegroundService(appContext, intent)
+            } catch (e: Exception) {
+                LogBus.warn("MyvuService -> Could not start headphone foreground session: ${e.message}")
+            }
         }
 
         private fun describe(state: ConnectionState): String {

@@ -3,6 +3,9 @@ package com.myvu.client.service
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.accessibilityservice.GestureDescription
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -12,29 +15,36 @@ import android.graphics.Rect
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.os.PowerManager
+import android.os.SystemClock
 import android.provider.Settings
 import android.view.accessibility.AccessibilityEvent
 import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
-import android.app.NotificationChannel
-import android.app.NotificationManager
-import android.app.PendingIntent
 import androidx.core.app.NotificationCompat
+import com.myvu.client.audio.GeminiAudioRouter
 import com.myvu.client.core.LogBus
 import java.util.ArrayDeque
 
 /**
  * Universal Accessibility Service to automatically click the "Send" button when any messaging app
- * (WhatsApp, Telegram, SMS / Google Messages, Samsung Messages, Signal) is launched by the Myvu AI Assistant.
+ * (WhatsApp, Telegram, SMS / Google Messages, Samsung Messages, Signal) is launched by the Myvu AI Assistant,
+ * and to activate Gemini Voice / Gemini Live controls hands-free.
  */
 class AutoSendAccessibilityService : AccessibilityService() {
 
     private val unlockReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == Intent.ACTION_USER_PRESENT) {
-                LogBus.log("AutoSendAccessibilityService -> Device unlocked (USER_PRESENT) detected! Bursting auto-send retries")
+            try {
+                if (intent?.action != Intent.ACTION_USER_PRESENT) return
+                if (!hasPendingUnlockAutomation()) return
+                LogBus.log("AutoSendAccessibilityService -> Device unlocked (USER_PRESENT) detected! Bursting retries")
+                cancelAllBurstRetries()
                 if (isAutoSendActive) {
                     scheduleBurstRetries(shortBurst = true)
+                }
+                if (isAutoCallActive) {
+                    scheduleBurstCallRetries(shortBurst = true)
                 }
                 if (isGeminiLiveActive) {
                     scheduleBurstGeminiLiveRetries()
@@ -42,13 +52,27 @@ class AutoSendAccessibilityService : AccessibilityService() {
                 if (isGeminiVoiceActive) {
                     scheduleBurstGeminiVoiceRetries()
                 }
+            } catch (t: Throwable) {
+                LogBus.warn("AutoSendAccessibilityService -> unlockReceiver error ignored: ${t.message}")
             }
         }
     }
 
     private var isReceiverRegistered = false
+    private var lastContentEventMs = 0L
 
     companion object {
+        private const val MAX_BFS_NODES = 160
+        private const val MAX_BFS_GEMINI_NODES = 420
+        private const val CONTENT_EVENT_DEBOUNCE_MS = 120L
+        private const val GEMINI_LIVE_EXIT_GRACE_MS = 6000L
+
+        private val burstHandler = Handler(Looper.getMainLooper())
+
+        fun cancelAllBurstRetries() {
+            burstHandler.removeCallbacksAndMessages(null)
+        }
+
         @Volatile
         var activeInstance: AutoSendAccessibilityService? = null
 
@@ -76,6 +100,12 @@ class AutoSendAccessibilityService : AccessibilityService() {
         @Volatile
         var isGeminiVoiceActive: Boolean = false
 
+        @Volatile
+        internal var geminiLiveUiObserved: Boolean = false
+
+        @Volatile
+        internal var geminiLiveOpenedAtMs: Long = 0L
+
         var shouldAutoSendTelegram: Boolean
             get() = isAutoSendActive && (targetPackage == null || targetPackage!!.contains("telegram"))
             set(v) {
@@ -84,8 +114,25 @@ class AutoSendAccessibilityService : AccessibilityService() {
 
         fun isServiceRunning(): Boolean = activeInstance != null
 
+        internal fun hasPendingUnlockAutomation(): Boolean =
+            isAutoSendActive || isAutoCallActive || isGeminiLiveActive || isGeminiVoiceActive
+
+        internal fun isTapPointWithinScreen(rect: Rect, widthPx: Int, heightPx: Int): Boolean {
+            if (widthPx <= 0 || heightPx <= 0) return false
+            if (rect.width() <= 0 || rect.height() <= 0) return false
+            val cx = rect.centerX()
+            val cy = rect.centerY()
+            return cx in 0 until widthPx && cy in 0 until heightPx
+        }
+
+        fun resetGeminiUiObservation() {
+            geminiLiveUiObserved = false
+            geminiLiveOpenedAtMs = 0L
+        }
+
         fun triggerAutoCall(packageName: String = "com.whatsapp", isDeviceLocked: Boolean = false, timeoutMs: Long = 0L) {
             val duration = if (timeoutMs > 0) timeoutMs else if (isDeviceLocked) 45000L else 15000L
+            cancelAllBurstRetries()
             // Asegurar que cualquier envío previo de mensaje pendiente no interfiera con la llamada
             isAutoSendActive = false
             isAutoCallActive = true
@@ -99,10 +146,13 @@ class AutoSendAccessibilityService : AccessibilityService() {
 
         fun triggerGeminiLiveAutoStart(isDeviceLocked: Boolean = false, timeoutMs: Long = 0L) {
             val duration = if (timeoutMs > 0) timeoutMs else if (isDeviceLocked) 45000L else 15000L
+            cancelAllBurstRetries()
             isAutoSendActive = false
             isAutoCallActive = false
             isGeminiVoiceActive = false
             isGeminiLiveActive = true
+            geminiLiveUiObserved = false
+            geminiLiveOpenedAtMs = System.currentTimeMillis()
             targetPackage = "com.google.android.apps.bard"
             autoSendExpiresAt = System.currentTimeMillis() + duration
             LogBus.log("AutoSendAccessibilityService -> Triggered Gemini Live auto-start (duration=${duration}ms, ready=${activeInstance != null})")
@@ -111,6 +161,7 @@ class AutoSendAccessibilityService : AccessibilityService() {
 
         fun triggerGeminiVoiceAutoStart(isDeviceLocked: Boolean = false, timeoutMs: Long = 0L) {
             val duration = if (timeoutMs > 0) timeoutMs else if (isDeviceLocked) 45000L else 15000L
+            cancelAllBurstRetries()
             isAutoSendActive = false
             isAutoCallActive = false
             isGeminiLiveActive = false
@@ -266,15 +317,18 @@ class AutoSendAccessibilityService : AccessibilityService() {
          */
         fun triggerAutoSend(packageName: String? = null, isDeviceLocked: Boolean = false, timeoutMs: Long = 0L) {
             val duration = if (timeoutMs > 0) timeoutMs else if (isDeviceLocked) 45000L else 15000L
+            cancelAllBurstRetries()
             isAutoSendActive = true
+            isAutoCallActive = false
+            isGeminiLiveActive = false
+            isGeminiVoiceActive = false
             targetPackage = packageName
             autoSendExpiresAt = System.currentTimeMillis() + duration
             LogBus.log("AutoSendAccessibilityService -> Triggered universal auto-send (pkg='$packageName', locked=$isDeviceLocked, duration=${duration}ms, serviceReady=${activeInstance != null})")
 
             scheduleBurstRetries(shortBurst = false)
 
-            val handler = Handler(Looper.getMainLooper())
-            handler.postDelayed({
+            burstHandler.postDelayed({
                 if (isAutoSendActive && System.currentTimeMillis() >= autoSendExpiresAt) {
                     LogBus.log("AutoSendAccessibilityService -> Auto-send window timed out for '$packageName'")
                     isAutoSendActive = false
@@ -289,9 +343,8 @@ class AutoSendAccessibilityService : AccessibilityService() {
             } else {
                 longArrayOf(300L, 700L, 1200L, 1800L, 2600L, 3600L, 5000L, 7000L, 10000L, 14000L, 19000L, 25000L, 32000L, 40000L)
             }
-            val handler = Handler(Looper.getMainLooper())
             for (d in delays) {
-                handler.postDelayed({
+                burstHandler.postDelayed({
                     if (isAutoSendActive && System.currentTimeMillis() < autoSendExpiresAt) {
                         activeInstance?.let { service ->
                             try {
@@ -301,10 +354,11 @@ class AutoSendAccessibilityService : AccessibilityService() {
                                     if (clicked) {
                                         isAutoSendActive = false
                                         targetPackage = null
+                                        cancelAllBurstRetries()
                                     }
                                 }
-                            } catch (e: Exception) {
-                                LogBus.warn("AutoSendAccessibilityService -> Retry click failed: ${e.message}")
+                            } catch (t: Throwable) {
+                                LogBus.warn("AutoSendAccessibilityService -> Retry click failed: ${t.message}")
                             }
                         }
                     }
@@ -318,9 +372,8 @@ class AutoSendAccessibilityService : AccessibilityService() {
             } else {
                 longArrayOf(400L, 900L, 1500L, 2200L, 3000L, 4500L, 6500L, 9000L, 12000L, 16000L, 22000L)
             }
-            val handler = Handler(Looper.getMainLooper())
             for (d in delays) {
-                handler.postDelayed({
+                burstHandler.postDelayed({
                     if (isAutoCallActive && System.currentTimeMillis() < autoSendExpiresAt) {
                         activeInstance?.let { service ->
                             try {
@@ -330,10 +383,11 @@ class AutoSendAccessibilityService : AccessibilityService() {
                                     if (clicked) {
                                         isAutoCallActive = false
                                         targetPackage = null
+                                        cancelAllBurstRetries()
                                     }
                                 }
-                            } catch (e: Exception) {
-                                LogBus.warn("AutoSendAccessibilityService -> Retry call click failed: ${e.message}")
+                            } catch (t: Throwable) {
+                                LogBus.warn("AutoSendAccessibilityService -> Retry call click failed: ${t.message}")
                             }
                         }
                     }
@@ -348,24 +402,34 @@ class AutoSendAccessibilityService : AccessibilityService() {
             return p.contains("bard") || p.contains("googlequicksearchbox")
         }
 
+        internal fun shouldIgnoreWindowForLiveExit(pkg: String, ownPackageName: String): Boolean {
+            val p = pkg.lowercase()
+            return p == "com.android.systemui" ||
+                p == "android" ||
+                p == ownPackageName.lowercase() ||
+                p.contains("inputmethod") ||
+                p.contains("gboard") ||
+                p.contains("latin")
+        }
+
         fun scheduleBurstGeminiLiveRetries() {
             val delays = longArrayOf(75L, 150L, 300L, 550L, 900L, 1400L, 2000L, 3000L, 4500L, 6500L, 9000L, 12000L)
-            val handler = Handler(Looper.getMainLooper())
             for (d in delays) {
-                handler.postDelayed({
+                burstHandler.postDelayed({
                     if (isGeminiLiveActive && System.currentTimeMillis() < autoSendExpiresAt) {
                         activeInstance?.let { service ->
                             try {
                                 var clicked = false
-                                val root = service.rootInActiveWindow
-                                val rootPkg = root?.packageName?.toString() ?: ""
+                                val root = runCatching { service.rootInActiveWindow }.getOrNull()
+                                val rootPkg = runCatching { root?.packageName?.toString() }.getOrNull() ?: ""
                                 if (root != null && isGeminiAppWindow(rootPkg)) {
                                     clicked = service.findAndClickGeminiLiveButton(root)
                                 }
                                 if (!clicked) {
-                                    for (window in service.windows) {
-                                        val wRoot = window.root ?: continue
-                                        val wPkg = wRoot.packageName?.toString() ?: ""
+                                    val safeWindows = runCatching { service.windows }.getOrNull() ?: emptyList()
+                                    for (window in safeWindows) {
+                                        val wRoot = runCatching { window.root }.getOrNull() ?: continue
+                                        val wPkg = runCatching { wRoot.packageName?.toString() }.getOrNull() ?: ""
                                         if (isGeminiAppWindow(wPkg)) {
                                             if (service.findAndClickGeminiLiveButton(wRoot)) {
                                                 clicked = true
@@ -377,9 +441,12 @@ class AutoSendAccessibilityService : AccessibilityService() {
                                 if (clicked) {
                                     isGeminiLiveActive = false
                                     targetPackage = null
+                                    geminiLiveUiObserved = true
+                                    geminiLiveOpenedAtMs = System.currentTimeMillis()
+                                    cancelAllBurstRetries()
                                 }
-                            } catch (e: Exception) {
-                                LogBus.warn("AutoSendAccessibilityService -> Retry Gemini Live click failed: ${e.message}")
+                            } catch (t: Throwable) {
+                                LogBus.warn("AutoSendAccessibilityService -> Retry Gemini Live click failed: ${t.message}")
                             }
                         }
                     }
@@ -389,22 +456,22 @@ class AutoSendAccessibilityService : AccessibilityService() {
 
         fun scheduleBurstGeminiVoiceRetries() {
             val delays = longArrayOf(150L, 350L, 700L, 1200L, 1800L, 2500L, 3500L, 5000L, 7000L, 9500L, 12500L)
-            val handler = Handler(Looper.getMainLooper())
             for (d in delays) {
-                handler.postDelayed({
+                burstHandler.postDelayed({
                     if (isGeminiVoiceActive && System.currentTimeMillis() < autoSendExpiresAt) {
                         activeInstance?.let { service ->
                             try {
                                 var clicked = false
-                                val root = service.rootInActiveWindow
-                                val rootPkg = root?.packageName?.toString() ?: ""
+                                val root = runCatching { service.rootInActiveWindow }.getOrNull()
+                                val rootPkg = runCatching { root?.packageName?.toString() }.getOrNull() ?: ""
                                 if (root != null && isGeminiAppWindow(rootPkg)) {
                                     clicked = service.findAndClickGeminiMicButton(root)
                                 }
                                 if (!clicked) {
-                                    for (window in service.windows) {
-                                        val wRoot = window.root ?: continue
-                                        val wPkg = wRoot.packageName?.toString() ?: ""
+                                    val safeWindows = runCatching { service.windows }.getOrNull() ?: emptyList()
+                                    for (window in safeWindows) {
+                                        val wRoot = runCatching { window.root }.getOrNull() ?: continue
+                                        val wPkg = runCatching { wRoot.packageName?.toString() }.getOrNull() ?: ""
                                         if (isGeminiAppWindow(wPkg)) {
                                             if (service.findAndClickGeminiMicButton(wRoot)) {
                                                 clicked = true
@@ -416,9 +483,11 @@ class AutoSendAccessibilityService : AccessibilityService() {
                                 if (clicked) {
                                     isGeminiVoiceActive = false
                                     targetPackage = null
+                                    cancelAllBurstRetries()
+                                    GeminiAudioRouter.notifyVoiceMicActivated(service)
                                 }
-                            } catch (e: Exception) {
-                                LogBus.warn("AutoSendAccessibilityService -> Retry Gemini Voice click failed: ${e.message}")
+                            } catch (t: Throwable) {
+                                LogBus.warn("AutoSendAccessibilityService -> Retry Gemini Voice click failed: ${t.message}")
                             }
                         }
                     }
@@ -438,278 +507,400 @@ class AutoSendAccessibilityService : AccessibilityService() {
     }
 
     override fun onServiceConnected() {
-        super.onServiceConnected()
-        activeInstance = this
-        cancelDisabledNotification(this)
-        val info = AccessibilityServiceInfo().apply {
-            eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
-            feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC
-            packageNames = null // Listen to all apps
-            flags = AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS or
-                    AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
-                    AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
-        }
-        serviceInfo = info
-
         try {
+            super.onServiceConnected()
+            activeInstance = this
+            cancelDisabledNotification(this)
+            val info = AccessibilityServiceInfo().apply {
+                eventTypes = AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED or AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED
+                feedbackType = AccessibilityServiceInfo.FEEDBACK_GENERIC
+                packageNames = null // Listen to all apps
+                notificationTimeout = 100L
+                flags = AccessibilityServiceInfo.FLAG_INCLUDE_NOT_IMPORTANT_VIEWS or
+                        AccessibilityServiceInfo.FLAG_REPORT_VIEW_IDS or
+                        AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS
+            }
+            serviceInfo = info
+
             if (!isReceiverRegistered) {
                 val filter = IntentFilter(Intent.ACTION_USER_PRESENT)
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
                     registerReceiver(unlockReceiver, filter, Context.RECEIVER_EXPORTED)
                 } else {
+                    @Suppress("DEPRECATION")
                     registerReceiver(unlockReceiver, filter)
                 }
                 isReceiverRegistered = true
                 LogBus.log("AutoSendAccessibilityService -> Registered unlock broadcast receiver")
             }
-        } catch (e: Exception) {
-            LogBus.warn("AutoSendAccessibilityService -> Could not register unlock receiver: ${e.message}")
-        }
 
-        LogBus.log("AutoSendAccessibilityService connected and ready (Universal Mode)")
+            LogBus.log("AutoSendAccessibilityService connected and ready (Universal Mode)")
+        } catch (t: Throwable) {
+            LogBus.warn("AutoSendAccessibilityService -> Error in onServiceConnected: ${t.message}")
+        }
     }
 
     override fun onInterrupt() {
-        LogBus.warn("AutoSendAccessibilityService interrupted")
+        try {
+            cancelAllBurstRetries()
+            LogBus.warn("AutoSendAccessibilityService interrupted")
+        } catch (t: Throwable) {
+            // Never propagate exceptions back to AccessibilityManagerService
+        }
+    }
+
+    override fun onUnbind(intent: Intent?): Boolean {
+        cleanupLifecycleState("unbound")
+        return super.onUnbind(intent)
     }
 
     override fun onDestroy() {
+        cleanupLifecycleState("destroyed")
         super.onDestroy()
-        if (activeInstance == this) {
-            activeInstance = null
-        }
-        if (isReceiverRegistered) {
-            try {
-                unregisterReceiver(unlockReceiver)
-                isReceiverRegistered = false
-            } catch (e: Exception) {
-                // Ignore
+    }
+
+    private fun cleanupLifecycleState(reason: String) {
+        try {
+            cancelAllBurstRetries()
+            if (activeInstance === this) {
+                activeInstance = null
             }
+            if (isReceiverRegistered) {
+                runCatching { unregisterReceiver(unlockReceiver) }
+                isReceiverRegistered = false
+            }
+            LogBus.log("AutoSendAccessibilityService $reason")
+        } catch (t: Throwable) {
+            // Ignore cleanup failure
         }
-        LogBus.log("AutoSendAccessibilityService destroyed")
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         if (event == null) return
-
-        if (System.currentTimeMillis() > autoSendExpiresAt) {
-            isAutoSendActive = false
-            isAutoCallActive = false
-            isGeminiLiveActive = false
-            isGeminiVoiceActive = false
-            targetPackage = null
+        // Fast zero-IPC exit on 99.9% of UI events when neither automation nor Gemini Live is active.
+        val liveSessionActive = GeminiAudioRouter.isLiveSessionActive()
+        if (!liveSessionActive && !isAutoSendActive && !isAutoCallActive && !isGeminiLiveActive && !isGeminiVoiceActive) {
             return
         }
+        try {
+            val pkg = event.packageName?.toString()
 
-        val pkg = event.packageName?.toString() ?: return
-        val target = targetPackage
-
-        // 1. Auto Call button handling
-        if (isAutoCallActive) {
-            val isTargetCallApp = target == null || pkg == target || pkg.contains(target) || target.contains(pkg)
-            if (isTargetCallApp) {
-                val root = rootInActiveWindow ?: return
-                val clicked = findAndClickCallButton(root, pkg)
-                if (clicked) {
-                    isAutoCallActive = false
-                    targetPackage = null
+            // Track active Gemini Live window so SCO is kept in pocket (systemui) but released when leaving Gemini
+            if (pkg != null && liveSessionActive) {
+                if (isGeminiAppWindow(pkg)) {
+                    geminiLiveUiObserved = true
+                } else if (geminiLiveUiObserved &&
+                    event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+                    !shouldIgnoreWindowForLiveExit(pkg, packageName) &&
+                    System.currentTimeMillis() - geminiLiveOpenedAtMs > GEMINI_LIVE_EXIT_GRACE_MS
+                ) {
+                    geminiLiveUiObserved = false
+                    GeminiAudioRouter.stopSession(this, "left_gemini_to_$pkg")
                 }
             }
-            return
-        }
 
-        // 2. Gemini Live button handling
-        if (isGeminiLiveActive) {
-            if (isGeminiAppWindow(pkg)) {
-                var clicked = false
-                val root = rootInActiveWindow
-                if (root != null) {
-                    clicked = findAndClickGeminiLiveButton(root)
-                }
-                if (!clicked && event.source != null) {
-                    clicked = findAndClickGeminiLiveButton(event.source)
-                }
-                if (!clicked) {
-                    for (window in windows) {
-                        val wRoot = window.root ?: continue
-                        val wPkg = wRoot.packageName?.toString() ?: ""
-                        if (isGeminiAppWindow(wPkg)) {
-                            if (findAndClickGeminiLiveButton(wRoot)) {
-                                clicked = true
-                                break
-                            }
-                        }
-                    }
-                }
-                if (clicked) {
-                    isGeminiLiveActive = false
-                    targetPackage = null
-                }
+            if (!isAutoSendActive && !isAutoCallActive && !isGeminiLiveActive && !isGeminiVoiceActive) {
+                return
             }
-            return
-        }
 
-        // 3. Gemini Voice Mic button handling
-        if (isGeminiVoiceActive) {
-            if (isGeminiAppWindow(pkg)) {
-                var clicked = false
-                val root = rootInActiveWindow
-                if (root != null) {
-                    clicked = findAndClickGeminiMicButton(root)
-                }
-                if (!clicked && event.source != null) {
-                    clicked = findAndClickGeminiMicButton(event.source)
-                }
-                if (!clicked) {
-                    for (window in windows) {
-                        val wRoot = window.root ?: continue
-                        val wPkg = wRoot.packageName?.toString() ?: ""
-                        if (isGeminiAppWindow(wPkg)) {
-                            if (findAndClickGeminiMicButton(wRoot)) {
-                                clicked = true
-                                break
-                            }
-                        }
-                    }
-                }
-                if (clicked) {
-                    isGeminiVoiceActive = false
-                    targetPackage = null
-                }
-            }
-            return
-        }
-
-        // 4. Auto Send message button handling
-        if (!isAutoSendActive) return
-        val isTargetApp = target == null || pkg == target || pkg.contains(target) || target.contains(pkg) || isMessagingPackage(pkg)
-        if (isTargetApp) {
-            val root = rootInActiveWindow ?: return
-            val clicked = findAndClickSendButton(root, pkg)
-            if (clicked) {
+            if (System.currentTimeMillis() > autoSendExpiresAt) {
                 isAutoSendActive = false
+                isAutoCallActive = false
+                isGeminiLiveActive = false
+                isGeminiVoiceActive = false
                 targetPackage = null
+                cancelAllBurstRetries()
+                return
             }
+
+            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) {
+                val now = SystemClock.uptimeMillis()
+                if (now - lastContentEventMs < CONTENT_EVENT_DEBOUNCE_MS) {
+                    return
+                }
+                lastContentEventMs = now
+            }
+
+            if (pkg == null) return
+            val target = targetPackage
+
+            // 1. Auto Call button handling
+            if (isAutoCallActive) {
+                val isTargetCallApp = target == null || pkg == target || pkg.contains(target) || target.contains(pkg)
+                if (isTargetCallApp) {
+                    val root = runCatching { rootInActiveWindow }.getOrNull() ?: return
+                    val clicked = findAndClickCallButton(root, pkg)
+                    if (clicked) {
+                        isAutoCallActive = false
+                        targetPackage = null
+                        cancelAllBurstRetries()
+                    }
+                }
+                return
+            }
+
+            // 2. Gemini Live button handling
+            if (isGeminiLiveActive) {
+                if (isGeminiAppWindow(pkg)) {
+                    var clicked = false
+                    val root = runCatching { rootInActiveWindow }.getOrNull()
+                    if (root != null) {
+                        clicked = findAndClickGeminiLiveButton(root)
+                    }
+                    if (!clicked) {
+                        val source = runCatching { event.source }.getOrNull()
+                        if (source != null) {
+                            clicked = findAndClickGeminiLiveButton(source)
+                        }
+                    }
+                    if (!clicked) {
+                        val safeWindows = runCatching { windows }.getOrNull() ?: emptyList()
+                        for (window in safeWindows) {
+                            val wRoot = runCatching { window.root }.getOrNull() ?: continue
+                            val wPkg = runCatching { wRoot.packageName?.toString() }.getOrNull() ?: ""
+                            if (isGeminiAppWindow(wPkg)) {
+                                if (findAndClickGeminiLiveButton(wRoot)) {
+                                    clicked = true
+                                    break
+                                }
+                            }
+                        }
+                    }
+                    if (clicked) {
+                        isGeminiLiveActive = false
+                        targetPackage = null
+                        geminiLiveUiObserved = true
+                        geminiLiveOpenedAtMs = System.currentTimeMillis()
+                        cancelAllBurstRetries()
+                    }
+                }
+                return
+            }
+
+            // 3. Gemini Voice Mic button handling
+            if (isGeminiVoiceActive) {
+                if (isGeminiAppWindow(pkg)) {
+                    var clicked = false
+                    val root = runCatching { rootInActiveWindow }.getOrNull()
+                    if (root != null) {
+                        clicked = findAndClickGeminiMicButton(root)
+                    }
+                    if (!clicked) {
+                        val source = runCatching { event.source }.getOrNull()
+                        if (source != null) {
+                            clicked = findAndClickGeminiMicButton(source)
+                        }
+                    }
+                    if (!clicked) {
+                        val safeWindows = runCatching { windows }.getOrNull() ?: emptyList()
+                        for (window in safeWindows) {
+                            val wRoot = runCatching { window.root }.getOrNull() ?: continue
+                            val wPkg = runCatching { wRoot.packageName?.toString() }.getOrNull() ?: ""
+                            if (isGeminiAppWindow(wPkg)) {
+                                if (findAndClickGeminiMicButton(wRoot)) {
+                                    clicked = true
+                                    break
+                                }
+                            }
+                        }
+                    }
+                    if (clicked) {
+                        isGeminiVoiceActive = false
+                        targetPackage = null
+                        cancelAllBurstRetries()
+                        GeminiAudioRouter.notifyVoiceMicActivated(this)
+                    }
+                }
+                return
+            }
+
+            // 4. Auto Send message button handling
+            if (!isAutoSendActive) return
+            val isTargetApp = target == null || pkg == target || pkg.contains(target) || target.contains(pkg) || isMessagingPackage(pkg)
+            if (isTargetApp) {
+                val root = runCatching { rootInActiveWindow }.getOrNull() ?: return
+                val clicked = findAndClickSendButton(root, pkg)
+                if (clicked) {
+                    isAutoSendActive = false
+                    targetPackage = null
+                    cancelAllBurstRetries()
+                }
+            }
+        } catch (t: Throwable) {
+            LogBus.warn("AutoSendAccessibilityService -> Prevented uncaught error in onAccessibilityEvent: ${t.javaClass.simpleName}: ${t.message}")
         }
     }
 
-    fun findAndClickGeminiLiveButton(root: AccessibilityNodeInfo?, targetPkg: String? = null): Boolean {
-        if (root == null) return false
-        val rootPkg = root.packageName?.toString()?.lowercase() ?: ""
-        if (rootPkg.contains("launcher")) {
-            return false
+    internal fun performSafeCoordinateTap(node: AccessibilityNodeInfo, label: String, durationMs: Long = 80L): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return false
+        return try {
+            val pm = getSystemService(Context.POWER_SERVICE) as? PowerManager
+            if (pm != null && !pm.isInteractive) {
+                LogBus.trace("AutoSendAccessibilityService -> Skipped coordinate tap on $label (screen off)")
+                return false
+            }
+            val rect = Rect()
+            node.getBoundsInScreen(rect)
+            val dm = resources.displayMetrics
+            val widthPx = dm.widthPixels.coerceAtLeast(1)
+            val heightPx = dm.heightPixels.coerceAtLeast(1)
+            if (!isTapPointWithinScreen(rect, widthPx, heightPx)) {
+                LogBus.warn("AutoSendAccessibilityService -> Ignored out-of-bounds tap on $label rect=$rect screen=${widthPx}x$heightPx")
+                return false
+            }
+            val path = Path().apply {
+                moveTo(rect.centerX().toFloat(), rect.centerY().toFloat())
+            }
+            val gesture = GestureDescription.Builder()
+                .addStroke(GestureDescription.StrokeDescription(path, 0, durationMs))
+                .build()
+            val dispatched = dispatchGesture(gesture, object : GestureResultCallback() {
+                override fun onCompleted(gestureDescription: GestureDescription?) {
+                    LogBus.log("AutoSendAccessibilityService -> Coordinate tap completed on $label at (${rect.centerX()}, ${rect.centerY()})")
+                }
+
+                override fun onCancelled(gestureDescription: GestureDescription?) {
+                    LogBus.warn("AutoSendAccessibilityService -> Coordinate tap cancelled on $label at (${rect.centerX()}, ${rect.centerY()})")
+                }
+            }, null)
+            if (dispatched) {
+                LogBus.log("AutoSendAccessibilityService -> Dispatched coordinate tap on $label at (${rect.centerX()}, ${rect.centerY()})")
+            }
+            dispatched
+        } catch (t: Throwable) {
+            LogBus.warn("AutoSendAccessibilityService -> Safe coordinate tap skipped on $label: ${t.message}")
+            false
         }
+    }
 
-        val queue = ArrayDeque<AccessibilityNodeInfo>()
-        queue.add(root)
-
-        val targetLiveIds = listOf(
-            "live_button", "btn_live", "gemini_live", "live", "waveform", "mic_live",
-            "sparkle", "action_live", "voice_mode", "live_chat_button", "voice_sheet_live_entrypoint",
-            "live_fab", "live_entrypoint", "gemini_live_button", "assistant_live_button",
-            "chat_live_button", "live_icon", "live_toggle", "live_mode_button"
-        )
-
-        while (queue.isNotEmpty()) {
-            val node = queue.removeFirst()
-
-            // Always enqueue children first so no subtrees are pruned
-            for (i in 0 until node.childCount) {
+    private fun enqueueChildrenSafely(
+        node: AccessibilityNodeInfo,
+        queue: ArrayDeque<AccessibilityNodeInfo>,
+        maxNodes: Int = MAX_BFS_NODES
+    ) {
+        runCatching {
+            val count = node.childCount
+            for (i in 0 until count) {
+                if (queue.size >= maxNodes) break
                 val child = node.getChild(i)
                 if (child != null) {
                     queue.add(child)
                 }
             }
-
-            val nodePkg = node.packageName?.toString()?.lowercase() ?: ""
-            if (nodePkg.contains("launcher")) {
-                continue
-            }
-
-            val viewId = node.viewIdResourceName?.lowercase() ?: ""
-            if (viewId.contains("search_widget") || viewId.contains("ghost_voice") || viewId.contains("widget_ghost")) {
-                continue
-            }
-
-            val desc = node.contentDescription?.toString()?.lowercase()?.trim() ?: ""
-            val text = node.text?.toString()?.lowercase()?.trim() ?: ""
-
-            val matchesId = targetLiveIds.any { viewId.endsWith(it) || viewId.contains(it) }
-            val matchesDesc = desc in listOf(
-                "live", "gemini live", "iniciar live", "live chat", "conversación live",
-                "hablar en directo", "conversación en tiempo real", "en vivo", "abrir live",
-                "start live", "live voice", "modo conversación", "open gemini live",
-                "abrir gemini live", "modo live", "live mode", "charlar en vivo",
-                "conversar en vivo", "conversar", "charlar"
-            ) || desc.startsWith("live") || desc.contains("gemini live") || desc.contains("open gemini live") ||
-                    desc.contains("abrir gemini live") || desc.contains("iniciar live") ||
-                    desc.contains("waveform") || desc.contains("onda sonora")
-            val matchesText = text in listOf("live", "gemini live", "iniciar live", "en vivo", "live chat", "abrir live") ||
-                    text.contains("gemini live")
-
-            if (matchesId || matchesDesc || matchesText) {
-                var clicked = false
-                if (node.isClickable && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-                    LogBus.log("AutoSendAccessibilityService -> Clicked Gemini Live button via ACTION_CLICK (viewId='$viewId', desc='$desc', text='$text')")
-                    clicked = true
-                }
-                if (!clicked) {
-                    var parent = node.parent
-                    var depth = 0
-                    while (parent != null && depth < 4) {
-                        if (parent.isClickable && parent.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-                            LogBus.log("AutoSendAccessibilityService -> Clicked parent Gemini Live button via ACTION_CLICK (viewId='$viewId', desc='$desc')")
-                            clicked = true
-                            break
-                        }
-                        parent = parent.parent
-                        depth++
-                    }
-                }
-
-                // Coordinate tap for Jetpack Compose support
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    val rect = Rect()
-                    node.getBoundsInScreen(rect)
-                    if (rect.width() > 0 && rect.height() > 0) {
-                        val path = Path().apply {
-                            moveTo(rect.centerX().toFloat(), rect.centerY().toFloat())
-                        }
-                        val gesture = GestureDescription.Builder()
-                            .addStroke(GestureDescription.StrokeDescription(path, 0, 80))
-                            .build()
-                        val dispatched = dispatchGesture(gesture, object : GestureResultCallback() {
-                            override fun onCompleted(gestureDescription: GestureDescription?) {
-                                LogBus.log("AutoSendAccessibilityService -> Coordinate tap completed on Gemini Live at (${rect.centerX()}, ${rect.centerY()})")
-                            }
-                            override fun onCancelled(gestureDescription: GestureDescription?) {
-                                LogBus.warn("AutoSendAccessibilityService -> Coordinate tap cancelled on Gemini Live at (${rect.centerX()}, ${rect.centerY()})")
-                            }
-                        }, null)
-                        if (dispatched) {
-                            LogBus.log("AutoSendAccessibilityService -> Dispatched coordinate tap on Gemini Live button at (${rect.centerX()}, ${rect.centerY()})")
-                            clicked = true
-                        }
-                    }
-                }
-
-                if (clicked) {
-                    return true
-                }
-            }
         }
-        return false
     }
 
-    fun findAndClickGeminiMicButton(root: AccessibilityNodeInfo?, targetPkg: String? = null): Boolean {
+    private fun clickNodeOrClickableParent(node: AccessibilityNodeInfo, descriptionTag: String): Boolean {
+        return runCatching {
+            if (node.isClickable && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                LogBus.log("AutoSendAccessibilityService -> Clicked $descriptionTag via ACTION_CLICK")
+                return true
+            }
+            var parent = node.parent
+            var depth = 0
+            while (parent != null && depth < 4) {
+                if (parent.isClickable && parent.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
+                    LogBus.log("AutoSendAccessibilityService -> Clicked parent $descriptionTag via ACTION_CLICK")
+                    return true
+                }
+                parent = parent.parent
+                depth++
+            }
+            false
+        }.getOrDefault(false)
+    }
+
+    fun findAndClickGeminiLiveButton(root: AccessibilityNodeInfo?, targetPkg: String? = null): Boolean {
         if (root == null) return false
-        val rootPkg = root.packageName?.toString()?.lowercase() ?: ""
+        val rootPkg = runCatching { root.packageName?.toString()?.lowercase() }.getOrNull() ?: ""
         if (rootPkg.contains("launcher")) {
             return false
         }
 
         val queue = ArrayDeque<AccessibilityNodeInfo>()
         queue.add(root)
+        var visited = 0
+
+        val targetLiveIds = listOf(
+            "live_button", "btn_live", "gemini_live", "live", "waveform", "mic_live",
+            "sparkle", "action_live", "voice_mode", "live_chat_button", "voice_sheet_live_entrypoint",
+            "live_fab", "live_fab_button", "live_entrypoint", "live_entry_point",
+            "gemini_live_button", "gemini_live_fab", "assistant_live_button",
+            "chat_live_button", "live_icon", "live_toggle", "live_mode_button",
+            "live_mode_entrypoint"
+        )
+
+        val excludedTerms = listOf(
+            "stop", "end", "finalizar", "terminar", "cerrar", "colgar",
+            "silenciar", "mute", "pause", "pausar"
+        )
+
+        while (queue.isNotEmpty() && visited < MAX_BFS_GEMINI_NODES) {
+            val node = queue.removeFirst()
+            visited++
+
+            // Always enqueue children first so bottom-bar Compose nodes are reached.
+            enqueueChildrenSafely(node, queue, MAX_BFS_GEMINI_NODES)
+
+            if (!runCatching { node.isVisibleToUser }.getOrDefault(true)) {
+                continue
+            }
+
+            val nodePkg = runCatching { node.packageName?.toString()?.lowercase() }.getOrNull() ?: ""
+            if (nodePkg.contains("launcher")) {
+                continue
+            }
+
+            val viewId = runCatching { node.viewIdResourceName?.lowercase() }.getOrNull() ?: ""
+            if (viewId.contains("search_widget") || viewId.contains("ghost_voice") || viewId.contains("widget_ghost")) {
+                continue
+            }
+
+            val desc = runCatching { node.contentDescription?.toString()?.lowercase()?.trim() }.getOrNull() ?: ""
+            val text = runCatching { node.text?.toString()?.lowercase()?.trim() }.getOrNull() ?: ""
+
+            if (excludedTerms.any { viewId.contains(it) || desc.contains(it) || text.contains(it) }) {
+                continue
+            }
+
+            val matchesId = targetLiveIds.any { viewId.endsWith(it) || viewId.contains(it) }
+            val matchesDesc = desc in listOf(
+                "live", "gemini live", "iniciar live", "usar live", "live chat", "conversación live",
+                "hablar en directo", "conversación en tiempo real", "en vivo", "abrir live",
+                "start live", "go live", "turn on live", "live with gemini",
+                "hablar con gemini live", "iniciar conversación en vivo", "iniciar conversación",
+                "chatear en directo", "live voice", "modo conversación", "open gemini live",
+                "abrir gemini live", "modo live", "live mode", "charlar en vivo",
+                "conversar en vivo", "conversar", "charlar"
+            ) || desc.startsWith("live") || desc.contains("gemini live") || desc.contains("open gemini live") ||
+                    desc.contains("abrir gemini live") || desc.contains("iniciar live") ||
+                    desc.contains("usar live") || desc.contains("go live") ||
+                    desc.contains("waveform") || desc.contains("onda sonora")
+            val matchesText = text in listOf("live", "gemini live", "iniciar live", "usar live", "en vivo", "live chat", "abrir live", "go live") ||
+                    text.contains("gemini live")
+
+            if (matchesId || matchesDesc || matchesText) {
+                val clicked = clickNodeOrClickableParent(node, "Gemini Live button (viewId='$viewId', desc='$desc')") ||
+                    performSafeCoordinateTap(node, "Gemini Live")
+                if (clicked) {
+                    return true
+                }
+            }
+        }
+        LogBus.trace("AutoSendAccessibilityService -> Gemini Live button not found yet (visited=$visited nodes)")
+        return false
+    }
+
+    fun findAndClickGeminiMicButton(root: AccessibilityNodeInfo?, targetPkg: String? = null): Boolean {
+        if (root == null) return false
+        val rootPkg = runCatching { root.packageName?.toString()?.lowercase() }.getOrNull() ?: ""
+        if (rootPkg.contains("launcher")) {
+            return false
+        }
+
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(root)
+        var visited = 0
 
         val targetMicIds = listOf(
             "mic", "microphone", "voice_input", "btn_mic",
@@ -719,29 +910,25 @@ class AutoSendAccessibilityService : AccessibilityService() {
             "mic_icon", "action_mic"
         )
 
-        while (queue.isNotEmpty()) {
+        while (queue.isNotEmpty() && visited < MAX_BFS_GEMINI_NODES) {
             val node = queue.removeFirst()
+            visited++
 
             // Always enqueue children first so no subtrees are pruned
-            for (i in 0 until node.childCount) {
-                val child = node.getChild(i)
-                if (child != null) {
-                    queue.add(child)
-                }
-            }
+            enqueueChildrenSafely(node, queue, MAX_BFS_GEMINI_NODES)
 
-            val nodePkg = node.packageName?.toString()?.lowercase() ?: ""
+            val nodePkg = runCatching { node.packageName?.toString()?.lowercase() }.getOrNull() ?: ""
             if (nodePkg.contains("launcher")) {
                 continue
             }
 
-            val viewId = node.viewIdResourceName?.lowercase() ?: ""
+            val viewId = runCatching { node.viewIdResourceName?.lowercase() }.getOrNull() ?: ""
             if (viewId.contains("search_widget") || viewId.contains("ghost_voice") || viewId.contains("widget_ghost")) {
                 continue
             }
 
-            val desc = node.contentDescription?.toString()?.lowercase()?.trim() ?: ""
-            val text = node.text?.toString()?.lowercase()?.trim() ?: ""
+            val desc = runCatching { node.contentDescription?.toString()?.lowercase()?.trim() }.getOrNull() ?: ""
+            val text = runCatching { node.text?.toString()?.lowercase()?.trim() }.getOrNull() ?: ""
 
             // Exclude Google Search widget text/desc (e.g. "búsqueda por voz", "buscar por voz", "voice search")
             if (desc == "búsqueda por voz" || desc == "voice search" || desc == "buscar por voz" ||
@@ -764,51 +951,8 @@ class AutoSendAccessibilityService : AccessibilityService() {
                     text.contains("micrófono") || text.contains("habla")
 
             if (matchesId || matchesDesc || matchesText) {
-                var clicked = false
-                if (node.isClickable && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-                    LogBus.log("AutoSendAccessibilityService -> Clicked Gemini Voice mic button via ACTION_CLICK (viewId='$viewId', desc='$desc', text='$text')")
-                    clicked = true
-                }
-                if (!clicked) {
-                    var parent = node.parent
-                    var depth = 0
-                    while (parent != null && depth < 4) {
-                        if (parent.isClickable && parent.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-                            LogBus.log("AutoSendAccessibilityService -> Clicked parent Gemini Voice mic button via ACTION_CLICK (viewId='$viewId', desc='$desc')")
-                            clicked = true
-                            break
-                        }
-                        parent = parent.parent
-                        depth++
-                    }
-                }
-
-                // Coordinate tap for Jetpack Compose support
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                    val rect = Rect()
-                    node.getBoundsInScreen(rect)
-                    if (rect.width() > 0 && rect.height() > 0) {
-                        val path = Path().apply {
-                            moveTo(rect.centerX().toFloat(), rect.centerY().toFloat())
-                        }
-                        val gesture = GestureDescription.Builder()
-                            .addStroke(GestureDescription.StrokeDescription(path, 0, 80))
-                            .build()
-                        val dispatched = dispatchGesture(gesture, object : GestureResultCallback() {
-                            override fun onCompleted(gestureDescription: GestureDescription?) {
-                                LogBus.log("AutoSendAccessibilityService -> Coordinate tap completed on Gemini mic at (${rect.centerX()}, ${rect.centerY()})")
-                            }
-                            override fun onCancelled(gestureDescription: GestureDescription?) {
-                                LogBus.warn("AutoSendAccessibilityService -> Coordinate tap cancelled on Gemini mic at (${rect.centerX()}, ${rect.centerY()})")
-                            }
-                        }, null)
-                        if (dispatched) {
-                            LogBus.log("AutoSendAccessibilityService -> Dispatched coordinate tap on Gemini mic button at (${rect.centerX()}, ${rect.centerY()})")
-                            clicked = true
-                        }
-                    }
-                }
-
+                val clicked = clickNodeOrClickableParent(node, "Gemini Voice mic button (viewId='$viewId', desc='$desc')") ||
+                    performSafeCoordinateTap(node, "Gemini mic")
                 if (clicked) {
                     return true
                 }
@@ -822,6 +966,7 @@ class AutoSendAccessibilityService : AccessibilityService() {
 
         val queue = ArrayDeque<AccessibilityNodeInfo>()
         queue.add(root)
+        var visited = 0
 
         val targetCallIds = listOf(
             "voice_call", "video_call", "call", "btn_call", "action_call", "menu_call", "call_button",
@@ -829,12 +974,13 @@ class AutoSendAccessibilityService : AccessibilityService() {
             "org.telegram.messenger:id/menu_call"
         )
 
-        while (queue.isNotEmpty()) {
+        while (queue.isNotEmpty() && visited < MAX_BFS_NODES) {
             val node = queue.removeFirst()
+            visited++
 
-            val viewId = node.viewIdResourceName?.lowercase() ?: ""
-            val desc = node.contentDescription?.toString()?.lowercase()?.trim() ?: ""
-            val text = node.text?.toString()?.lowercase()?.trim() ?: ""
+            val viewId = runCatching { node.viewIdResourceName?.lowercase() }.getOrNull() ?: ""
+            val desc = runCatching { node.contentDescription?.toString()?.lowercase()?.trim() }.getOrNull() ?: ""
+            val text = runCatching { node.text?.toString()?.lowercase()?.trim() }.getOrNull() ?: ""
 
             val matchesId = targetCallIds.any { viewId.endsWith(it) || viewId == it }
             val matchesDesc = desc in listOf("llamada de voz", "llamada", "llamar", "voice call", "call", "iniciar llamada", "audio call") ||
@@ -842,28 +988,12 @@ class AutoSendAccessibilityService : AccessibilityService() {
             val matchesText = text in listOf("llamar", "call", "iniciar llamada")
 
             if (matchesId || matchesDesc || matchesText) {
-                if (node.isClickable && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-                    LogBus.log("AutoSendAccessibilityService -> Clicked voice call button (viewId='$viewId', desc='$desc', text='$text')")
+                if (clickNodeOrClickableParent(node, "voice call button (viewId='$viewId', desc='$desc')")) {
                     return true
-                }
-                var parent = node.parent
-                var depth = 0
-                while (parent != null && depth < 4) {
-                    if (parent.isClickable && parent.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-                        LogBus.log("AutoSendAccessibilityService -> Clicked parent voice call button (viewId='$viewId', desc='$desc')")
-                        return true
-                    }
-                    parent = parent.parent
-                    depth++
                 }
             }
 
-            for (i in 0 until node.childCount) {
-                val child = node.getChild(i)
-                if (child != null) {
-                    queue.add(child)
-                }
-            }
+            enqueueChildrenSafely(node, queue)
         }
         return false
     }
@@ -877,6 +1007,7 @@ class AutoSendAccessibilityService : AccessibilityService() {
 
         val queue = ArrayDeque<AccessibilityNodeInfo>()
         queue.add(root)
+        var visited = 0
 
         val targetIds = listOf(
             "send", "send_button", "conversation_send_button",
@@ -889,12 +1020,13 @@ class AutoSendAccessibilityService : AccessibilityService() {
             "com.samsung.android.messaging:id/send_button"
         )
 
-        while (queue.isNotEmpty()) {
+        while (queue.isNotEmpty() && visited < MAX_BFS_NODES) {
             val node = queue.removeFirst()
+            visited++
 
-            val viewId = node.viewIdResourceName?.lowercase() ?: ""
-            val desc = node.contentDescription?.toString()?.lowercase()?.trim() ?: ""
-            val text = node.text?.toString()?.lowercase()?.trim() ?: ""
+            val viewId = runCatching { node.viewIdResourceName?.lowercase() }.getOrNull() ?: ""
+            val desc = runCatching { node.contentDescription?.toString()?.lowercase()?.trim() }.getOrNull() ?: ""
+            val text = runCatching { node.text?.toString()?.lowercase()?.trim() }.getOrNull() ?: ""
 
             // Anti-voice exclusion: never click microphone / voice recording buttons
             val isVoice = desc.contains("voz") || desc.contains("voice") ||
@@ -917,51 +1049,14 @@ class AutoSendAccessibilityService : AccessibilityService() {
                 val matchesText = text in listOf("enviar", "send", "enviar mensaje", "send message")
 
                 if (matchesId || matchesDesc || matchesText) {
-                    // 1. Direct node click
-                    if (node.isClickable && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-                        LogBus.log("AutoSendAccessibilityService -> Clicked send button (viewId='$viewId', desc='$desc', text='$text')")
+                    if (clickNodeOrClickableParent(node, "send button (viewId='$viewId', desc='$desc')") ||
+                        performSafeCoordinateTap(node, "send button", durationMs = 50L)) {
                         return true
                     }
-
-                    // 2. Traversal of clickable parents
-                    var parent = node.parent
-                    var depth = 0
-                    while (parent != null && depth < 4) {
-                        if (parent.isClickable && parent.performAction(AccessibilityNodeInfo.ACTION_CLICK)) {
-                            LogBus.log("AutoSendAccessibilityService -> Clicked parent send button (viewId='$viewId', desc='$desc')")
-                            return true
-                        }
-                        parent = parent.parent
-                        depth++
-                    }
-
-                    // 3. Fallback gesture dispatch (direct coordinate tap on button center)
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
-                        val rect = Rect()
-                        node.getBoundsInScreen(rect)
-                        if (rect.width() > 0 && rect.height() > 0) {
-                            val path = Path().apply {
-                                moveTo(rect.centerX().toFloat(), rect.centerY().toFloat())
-                            }
-                            val gesture = GestureDescription.Builder()
-                                .addStroke(GestureDescription.StrokeDescription(path, 0, 50))
-                                .build()
-                            val dispatched = dispatchGesture(gesture, null, null)
-                            if (dispatched) {
-                                LogBus.log("AutoSendAccessibilityService -> Dispatched gesture tap at (${rect.centerX()}, ${rect.centerY()})")
-                                return true
-                            }
-                        }
-                    }
                 }
             }
 
-            for (i in 0 until node.childCount) {
-                val child = node.getChild(i)
-                if (child != null) {
-                    queue.add(child)
-                }
-            }
+            enqueueChildrenSafely(node, queue)
         }
 
         return false

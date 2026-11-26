@@ -27,6 +27,7 @@ import androidx.lifecycle.compose.LifecycleEventEffect
 import com.myvu.client.core.LockScreenHelper
 import com.myvu.client.core.ServiceKeepAliveHelper
 import com.myvu.client.health.HealthService
+import com.myvu.client.service.BluetoothDeviceManager
 import com.myvu.client.service.MirrorNotificationListener
 import com.myvu.client.ui.chat.ChatActivity
 import com.myvu.client.ui.components.MyvuTopBar
@@ -53,11 +54,14 @@ class ConnectActivity : AppCompatActivity() {
                 val ctx = LocalContext.current
                 val state by viewModel.state.collectAsState()
                 val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
-                    HealthService.getInstance(ctx).registerHardwareSensor()
+                    HealthService.syncWithConnectedDevices(ctx, BluetoothDeviceManager.getInstance(ctx).hasAnyConnectedDevice())
                 }
 
                 LifecycleEventEffect(Lifecycle.Event.ON_START) { viewModel.bind(); MirrorNotificationListener.requestRebindIfEnabled(ctx) }
-                LifecycleEventEffect(Lifecycle.Event.ON_RESUME) { viewModel.refreshLocal(); HealthService.getInstance(ctx).registerHardwareSensor() }
+                LifecycleEventEffect(Lifecycle.Event.ON_RESUME) {
+                    viewModel.refreshLocal()
+                    HealthService.syncWithConnectedDevices(ctx, BluetoothDeviceManager.getInstance(ctx).hasAnyConnectedDevice())
+                }
                 LifecycleEventEffect(Lifecycle.Event.ON_STOP) { viewModel.unbind() }
                 LaunchedEffect(Unit) {
                     val missing = missingPermissions()

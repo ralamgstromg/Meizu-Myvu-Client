@@ -13,6 +13,7 @@ class MyApp : Application() {
     override fun onCreate() {
         super.onCreate()
         instance = this
+        LogBus.enablePersistence(java.io.File(filesDir, "logbus-warn.log"))
         com.myvu.client.core.Prefs.applyTheme(this)
         CrashReporter.install(this)
         com.myvu.client.core.TextToSpeechHelper.attach(this)

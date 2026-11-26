@@ -76,10 +76,16 @@ object LockScreenHelper {
     private var reLockRunnable: Runnable? = null
 
     /**
-     * Wakes up device screen using PowerManager WakeLock and schedules automatic re-lock
+     * Wakes up device screen using PowerManager WakeLock and optionally schedules automatic re-lock
      * after the user-configured timeout (Prefs.screenReLockTimeoutSeconds, default 60s).
      */
-    fun wakeUpScreen(context: Context, tag: String = "MYVU:LockScreenWake", durationMs: Long = 5000L) {
+    @JvmOverloads
+    fun wakeUpScreen(
+        context: Context,
+        tag: String = "MYVU:LockScreenWake",
+        durationMs: Long = 5000L,
+        autoReLock: Boolean = true
+    ) {
         try {
             val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager ?: return
             @Suppress("DEPRECATION")
@@ -90,10 +96,14 @@ object LockScreenHelper {
                 tag
             )
             wakeLock.acquire(durationMs)
-            LogBus.log("LockScreenHelper: Screen awakened for agent interaction ($tag)")
+            LogBus.log("LockScreenHelper: Screen awakened for agent interaction ($tag, autoReLock=$autoReLock)")
 
-            // Schedule automatic re-lock to protect device and conserve battery
-            scheduleReLock(context)
+            if (autoReLock) {
+                // Schedule automatic re-lock to protect device and conserve battery
+                scheduleReLock(context)
+            } else {
+                cancelScheduledReLock()
+            }
         } catch (e: Exception) {
             LogBus.warn("LockScreenHelper: Could not acquire WakeLock: ${e.message}")
         }
@@ -128,11 +138,16 @@ object LockScreenHelper {
     }
 
     /**
-     * Immediately locks the screen using Accessibility Service GLOBAL_ACTION_LOCK_SCREEN.
+     * Immediately locks the screen using Accessibility Service GLOBAL_ACTION_LOCK_SCREEN,
+     * preserving active Gemini Bluetooth audio if a Live or active voice session is underway.
      */
     fun lockDevice(context: Context): Boolean {
         cancelScheduledReLock()
-        com.myvu.client.app.feature.TouchGestureManager.releaseBluetoothSco(context)
+        if (!com.myvu.client.audio.GeminiAudioRouter.shouldPreserveAudioOnScreenOff(context)) {
+            com.myvu.client.app.feature.TouchGestureManager.releaseBluetoothSco(context)
+        } else {
+            LogBus.log("LockScreenHelper: Preserving active Gemini Bluetooth audio across screen lock")
+        }
         val accessibilityService = com.myvu.client.service.AutoSendAccessibilityService.activeInstance
         if (accessibilityService != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             val locked = accessibilityService.performGlobalAction(AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN)

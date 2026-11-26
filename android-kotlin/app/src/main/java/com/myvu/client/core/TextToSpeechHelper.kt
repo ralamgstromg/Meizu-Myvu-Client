@@ -2,6 +2,8 @@ package com.myvu.client.core
 
 import android.content.Context
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import com.myvu.client.ai.pipeline.TextChunker
@@ -22,19 +24,39 @@ object TextToSpeechHelper : TextToSpeech.OnInitListener {
     private val lock = Any()
     private val pendingUtterances = mutableListOf<PendingUtterance>()
     private var utteranceSeq = 0L
+    private val idleHandler = Handler(Looper.getMainLooper())
+    private val idleShutdownRunnable = Runnable {
+        val empty = synchronized(lock) { pendingUtterances.isEmpty() && duckedIds.isEmpty() }
+        if (empty && !isSpeaking()) {
+            LogBus.trace("TextToSpeechHelper -> Idle timeout (120s); shutting down TTS binder to save battery")
+            shutdown()
+        }
+    }
 
     /** Utterances that hold a [SpeechAudioSession] reference. Removal is the only way to release, so each ends once. */
     private val duckedIds = mutableSetOf<String>()
+    private val duckHoldDurations = mutableMapOf<String, Long>()
 
     private class PendingUtterance(val id: String, val text: String)
 
-    /** Engine callbacks for every utterance; the last one of a ducked group restores the audio session. */
+    /** Engine callbacks for every utterance; extends hold on real start and restores when last ends. */
     internal val progressListener = object : UtteranceProgressListener() {
-        override fun onStart(utteranceId: String?) = Unit
+        override fun onStart(utteranceId: String?) {
+            idleHandler.removeCallbacks(idleShutdownRunnable)
+            if (utteranceId == null) return
+            val holdMs = synchronized(lock) { duckHoldDurations[utteranceId] } ?: return
+            SpeechAudioSession.extendHold(holdMs)
+        }
         override fun onDone(utteranceId: String?) = finish(utteranceId)
+        @Deprecated("Deprecated in Java")
         override fun onError(utteranceId: String?) = finish(utteranceId)
         override fun onError(utteranceId: String?, errorCode: Int) = finish(utteranceId)
         override fun onStop(utteranceId: String?, interrupted: Boolean) = finish(utteranceId)
+    }
+
+    private fun scheduleIdleShutdown() {
+        idleHandler.removeCallbacks(idleShutdownRunnable)
+        idleHandler.postDelayed(idleShutdownRunnable, IDLE_SHUTDOWN_MS)
     }
 
     fun isReady(): Boolean = isInitialized && tts != null
@@ -61,12 +83,12 @@ object TextToSpeechHelper : TextToSpeech.OnInitListener {
 
     override fun onInit(status: Int) {
         if (status == TextToSpeech.SUCCESS) {
-            val preferred = appContext?.let { Prefs.userLocale(it) } ?: Locale("es", "CO")
+            val preferred = appContext?.let { Prefs.userLocale(it) } ?: Locale.forLanguageTag("es-CO")
             val result = tts?.setLanguage(preferred)
             if (result == TextToSpeech.LANG_MISSING_DATA || result == TextToSpeech.LANG_NOT_SUPPORTED) {
-                val fallback = tts?.setLanguage(Locale("es", "CO"))
+                val fallback = tts?.setLanguage(Locale.forLanguageTag("es-CO"))
                 if (fallback == TextToSpeech.LANG_MISSING_DATA || fallback == TextToSpeech.LANG_NOT_SUPPORTED) {
-                    tts?.setLanguage(Locale("es", "ES"))
+                    tts?.setLanguage(Locale.forLanguageTag("es-ES"))
                 }
             }
             tts?.setAudioAttributes(
@@ -148,12 +170,15 @@ object TextToSpeechHelper : TextToSpeech.OnInitListener {
             val pendingIds = pendingUtterances.map { it.id }.toSet()
             val ids = duckedIds.filter { it !in pendingIds }
             duckedIds.removeAll(ids.toSet())
+            ids.forEach { duckHoldDurations.remove(it) }
             ids
         }
         repeat(stopped.size) { SpeechAudioSession.release() }
+        scheduleIdleShutdown()
     }
 
     fun shutdown() {
+        idleHandler.removeCallbacks(idleShutdownRunnable)
         try {
             tts?.stop()
             tts?.shutdown()
@@ -164,6 +189,7 @@ object TextToSpeechHelper : TextToSpeech.OnInitListener {
         }
         val ids = synchronized(lock) {
             pendingUtterances.clear()
+            duckHoldDurations.clear()
             duckedIds.toList().also { duckedIds.clear() }
         }
         repeat(ids.size) { SpeechAudioSession.release() }
@@ -171,12 +197,17 @@ object TextToSpeechHelper : TextToSpeech.OnInitListener {
 
     private fun acquireDucking(id: String, text: String) {
         val app = appContext ?: return
-        synchronized(lock) { duckedIds.add(id) }
         val words = text.trim().split(Regex("\\s+")).size
-        SpeechAudioSession.acquire(app, holdMs = words * WORD_MS + HOLD_MARGIN_MS)
+        val holdMs = words * WORD_MS + HOLD_MARGIN_MS
+        synchronized(lock) {
+            duckedIds.add(id)
+            duckHoldDurations[id] = holdMs
+        }
+        SpeechAudioSession.acquire(app, holdMs = holdMs)
     }
 
     private fun playNow(id: String, text: String, queueMode: Int) {
+        idleHandler.removeCallbacks(idleShutdownRunnable)
         val params = Bundle().apply {
             putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, android.media.AudioManager.STREAM_MUSIC)
         }
@@ -189,10 +220,16 @@ object TextToSpeechHelper : TextToSpeech.OnInitListener {
 
     private fun finish(id: String?) {
         if (id == null) return
-        val wasDucked = synchronized(lock) { duckedIds.remove(id) }
+        val wasDucked = synchronized(lock) {
+            duckHoldDurations.remove(id)
+            duckedIds.remove(id)
+        }
         if (wasDucked) SpeechAudioSession.release()
+        val idleNow = synchronized(lock) { pendingUtterances.isEmpty() && duckedIds.isEmpty() }
+        if (idleNow) scheduleIdleShutdown()
     }
 
     private const val WORD_MS = 450L
-    private const val HOLD_MARGIN_MS = 2000L
+    private const val HOLD_MARGIN_MS = 3500L
+    private const val IDLE_SHUTDOWN_MS = 120_000L
 }

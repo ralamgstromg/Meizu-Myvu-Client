@@ -7,13 +7,18 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import com.myvu.client.BuildConfig
+import java.io.File
+import java.time.Instant
 import java.time.LocalTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.ArrayDeque
 import java.util.ArrayList
 import java.util.Deque
 import java.util.Locale
 import java.util.concurrent.CopyOnWriteArrayList
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
 
 /**
  * Supported device categories/sources for unified activity logging.
@@ -56,6 +61,8 @@ data class LogEntry(
 object LogBus {
     const val TAG = "myvu"
     private const val CAPACITY = 2000
+    private const val PERSIST_MAX_BYTES = 256 * 1024L
+    private const val PERSIST_KEEP_LINES = 500
 
     fun interface Listener {
         fun onLine(line: String)
@@ -283,6 +290,7 @@ object LogBus {
             if (ENTRIES.size >= CAPACITY) ENTRIES.removeFirst()
             ENTRIES.addLast(entry)
         }
+        persist(entry, t)
 
         _logFlow.tryEmit(LogMessage(level, rawMsg, t, now))
         _entryFlow.tryEmit(entry)
@@ -347,6 +355,96 @@ object LogBus {
             BUFFER.clear()
             ENTRIES.clear()
         }
+        val file = persistFile
+        if (file != null) persistExecutor?.execute { runCatching { file.writeText("") } }
+    }
+
+    // ---------------------------------------------------------------- persistence (WARN/ERROR)
+
+    @Volatile
+    private var persistFile: File? = null
+    private var persistExecutor: ExecutorService? = null
+
+    /**
+     * Keeps WARN/ERROR lines on disk so the exported log survives a process restart, and marks
+     * every start. Call once from Application.onCreate, before other components log.
+     */
+    @JvmStatic
+    fun enablePersistence(file: File) {
+        val previous = readPersisted(file)
+        synchronized(LOCK) {
+            for (e in previous) {
+                sequenceCounter++
+                val entry = e.copy(id = sequenceCounter)
+                BUFFER.addLast(entry.formattedLine)
+                ENTRIES.addLast(entry)
+            }
+        }
+        persistExecutor = Executors.newSingleThreadExecutor { r -> Thread(r, "logbus-persist").apply { isDaemon = true } }
+        persistFile = file
+        val pid = runCatching { android.os.Process.myPid() }.getOrDefault(0)
+        warn("=== Proceso iniciado (pid=$pid) ===", source = DeviceSource.PHONE)
+    }
+
+    internal fun disablePersistence() {
+        flushPersistence()
+        persistFile = null
+        persistExecutor?.shutdown()
+        persistExecutor = null
+    }
+
+    /** Waits until queued disk writes finish (tests). */
+    internal fun flushPersistence() {
+        persistExecutor?.submit {}?.get()
+    }
+
+    private fun persist(entry: LogEntry, t: Throwable?) {
+        val file = persistFile ?: return
+        if (entry.level < Log.WARN) return
+        val text = if (t == null) entry.message else "${entry.message}: ${t.javaClass.simpleName}: ${t.message}"
+        val line = "${entry.timestamp}\t${entry.level}\t${entry.source.name}\t${escapeLine(text)}\n"
+        persistExecutor?.execute { runCatching { file.appendText(line) } }
+    }
+
+    /** Loads previous lines; trims the file to the newest ones when it grew past the limit. */
+    private fun readPersisted(file: File): List<LogEntry> {
+        val lines = runCatching { if (file.exists()) file.readLines() else emptyList() }.getOrDefault(emptyList())
+        val kept = if (runCatching { file.length() }.getOrDefault(0L) > PERSIST_MAX_BYTES) {
+            lines.takeLast(PERSIST_KEEP_LINES).also {
+                runCatching { file.writeText(it.joinToString("\n", postfix = "\n")) }
+            }
+        } else lines
+        return kept.mapNotNull(::parsePersisted)
+    }
+
+    private fun parsePersisted(line: String): LogEntry? {
+        val parts = line.split('\t', limit = 4)
+        if (parts.size < 4) return null
+        val ts = parts[0].toLongOrNull() ?: return null
+        val level = parts[1].toIntOrNull() ?: return null
+        val source = DeviceSource.entries.firstOrNull { it.name == parts[2] } ?: DeviceSource.PHONE
+        val msg = unescapeLine(parts[3])
+        val time = STAMP.format(Instant.ofEpochMilli(ts).atZone(ZoneId.systemDefault()).toLocalTime())
+        return LogEntry(0, ts, source, level, TAG, msg, formattedLine = "$time  !! $msg")
+    }
+
+    private fun escapeLine(s: String): String =
+        s.replace("\\", "\\\\").replace("\r", "").replace("\n", "\\n").replace("\t", " ")
+
+    private fun unescapeLine(s: String): String {
+        val out = StringBuilder(s.length)
+        var i = 0
+        while (i < s.length) {
+            val c = s[i]
+            if (c == '\\' && i + 1 < s.length) {
+                out.append(if (s[i + 1] == 'n') '\n' else s[i + 1])
+                i += 2
+            } else {
+                out.append(c)
+                i++
+            }
+        }
+        return out.toString()
     }
 }
 

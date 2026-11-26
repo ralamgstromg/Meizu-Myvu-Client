@@ -102,6 +102,18 @@ class NotificationFilter @JvmOverloads constructor(
          * (FLAG_ONGOING_EVENT, FLAG_GROUP_SUMMARY) or empty content.
          */
         @JvmStatic
+        fun isTransientProgressNotification(extras: android.os.Bundle?, title: String?, text: String?): Boolean {
+            if (extras != null) {
+                if (extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE, false)) return true
+                if (extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0) > 0) return true
+            }
+            val cleanText = text?.trim()?.lowercase().orEmpty()
+            return cleanText == "sending…" || cleanText == "sending..." || cleanText == "sending" ||
+                cleanText == "enviando…" || cleanText == "enviando..." || cleanText == "enviando" ||
+                cleanText.startsWith("sending file") || cleanText.startsWith("enviando archivo")
+        }
+
+        @JvmStatic
         fun isNoiseOrEmpty(flags: Int, title: String?, text: String?): Boolean {
             if ((flags and Notification.FLAG_ONGOING_EVENT) != 0) {
                 return true

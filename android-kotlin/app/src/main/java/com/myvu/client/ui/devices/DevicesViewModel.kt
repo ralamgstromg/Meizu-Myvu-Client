@@ -7,11 +7,14 @@ import android.content.pm.PackageManager
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.myvu.client.app.feature.TouchGestureManager
 import com.myvu.client.core.LogBus
+import com.myvu.client.core.Prefs
 import com.myvu.client.core.TotalDisconnectHelper
 import com.myvu.client.data.BluetoothDeviceEntity
 import com.myvu.client.service.BluetoothDeviceManager
 import com.myvu.client.service.MyvuService
+import com.myvu.client.service.ServiceWatchdogReceiver
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -43,7 +46,8 @@ class DevicesViewModel(app: Application) : AndroidViewModel(app) {
     val heroDevice: StateFlow<BluetoothDeviceEntity?> =
         mgr.getAllDevicesFlow()
             .map { paired ->
-                paired.firstOrNull { it.isConnected }
+                paired.firstOrNull { it.isConnected && it.isPrimary }
+                    ?: paired.firstOrNull { it.isConnected }
                     ?: paired.firstOrNull { it.isPrimary }
                     ?: paired.firstOrNull()
             }
@@ -87,9 +91,12 @@ class DevicesViewModel(app: Application) : AndroidViewModel(app) {
         val app = getApplication<Application>()
         when (DeviceRules.connectPath(DeviceRules.typeOf(d))) {
             ConnectPath.GLASSES_SERVICE -> {
+                val macToConnect = d.macAddress.takeUnless {
+                    it.equals(BluetoothDeviceManager.PLACEHOLDER_GLASSES_MAC, ignoreCase = true)
+                }.orEmpty()
                 val intent = Intent(app, MyvuService::class.java)
                     .setAction(MyvuService.ACTION_START)
-                    .putExtra(MyvuService.EXTRA_MAC, d.macAddress)
+                    .putExtra(MyvuService.EXTRA_MAC, macToConnect)
                     .putExtra(MyvuService.EXTRA_USER_INITIATED, true)
                 ContextCompat.startForegroundService(app, intent)
                 say("Conectando con ${d.name}…")
@@ -103,8 +110,17 @@ class DevicesViewModel(app: Application) : AndroidViewModel(app) {
     fun disconnect(d: BluetoothDeviceEntity) {
         val app = getApplication<Application>()
         when (DeviceRules.connectPath(DeviceRules.typeOf(d))) {
-            ConnectPath.GLASSES_SERVICE ->
-                ContextCompat.startForegroundService(app, Intent(app, MyvuService::class.java).setAction(MyvuService.ACTION_STOP))
+            ConnectPath.GLASSES_SERVICE -> {
+                Prefs.setAutoReconnectEnabled(app, false)
+                ServiceWatchdogReceiver.cancelWatchdog(app)
+                TouchGestureManager.releaseBluetoothSco(app)
+                MyvuService.activeConnection()?.stop()
+                mgr.setGlassesConnected(d.macAddress, false)
+                if (!mgr.hasConnectedHeadphones()) {
+                    app.stopService(Intent(app, MyvuService::class.java))
+                }
+                say("Desconectado de ${d.name}")
+            }
             ConnectPath.AUDIO_PROFILE -> {
                 mgr.disconnectAudioDevice(d.macAddress)
                 say("Desconectado de ${d.name}")

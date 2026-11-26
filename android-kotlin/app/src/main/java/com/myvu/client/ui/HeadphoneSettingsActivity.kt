@@ -22,7 +22,7 @@ import com.myvu.client.ui.theme.MyvuTheme
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.launch
 
-/** Ajustes de audífonos Bluetooth: toques, voz y notificaciones. La lógica vive en [HeadphoneSettingsViewModel]. */
+/** Ajustes de audífonos y dispositivos Bluetooth: toques, voz y notificaciones. La lógica vive en [HeadphoneSettingsViewModel]. */
 class HeadphoneSettingsActivity : AppCompatActivity() {
 
     private val viewModel: HeadphoneSettingsViewModel by viewModels()
@@ -41,14 +41,14 @@ class HeadphoneSettingsActivity : AppCompatActivity() {
                 LaunchedEffect(Unit) { viewModel.messages.collect { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() } }
 
                 DeviceSettingsScaffold(
-                    title = "Audífonos",
+                    title = state.name.ifBlank { "Dispositivo BT" },
                     loaded = state.loaded,
                     dirty = state.dirty,
                     onBack = { finish() },
                     onSave = {
                         scope.launch {
                             if (viewModel.save()) {
-                                Toast.makeText(context, "Ajustes de auriculares guardados", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "Ajustes del dispositivo guardados", Toast.LENGTH_SHORT).show()
                                 finish()
                             }
                         }

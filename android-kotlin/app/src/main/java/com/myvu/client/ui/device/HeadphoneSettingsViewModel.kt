@@ -3,6 +3,7 @@ package com.myvu.client.ui.device
 import android.app.Application
 import android.content.Context
 import androidx.lifecycle.AndroidViewModel
+import com.myvu.client.core.Prefs
 import com.myvu.client.data.BluetoothDeviceEntity
 import com.myvu.client.data.BluetoothDeviceType
 import com.myvu.client.data.CommonDeviceActions
@@ -32,6 +33,8 @@ data class HeadphoneUiState(
     val tts: Boolean = true,
     val autoRead: Boolean = true,
     val activeListening: Boolean = false,
+    val forceGeminiSco: Boolean = true,
+    val keepLiveAudioOnScreenOff: Boolean = true,
     val notificationMode: DeviceNotificationMode = DeviceNotificationMode.AUDIO_ONLY
 ) {
     companion object {
@@ -42,7 +45,7 @@ data class HeadphoneUiState(
     }
 }
 
-/** Lógica de la pantalla de ajustes de audífonos. A diferencia de antes, no recarga al volver (no pisa ediciones). */
+/** Lógica de la pantalla de ajustes de audífonos y dispositivos BT no-gafas. */
 class HeadphoneSettingsViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _state = MutableStateFlow(HeadphoneUiState())
@@ -76,13 +79,23 @@ class HeadphoneSettingsViewModel(app: Application) : AndroidViewModel(app) {
         val device = withContext(Dispatchers.IO) {
             if (targetMac.isNotEmpty()) dao.getDevice(targetMac)
             else {
-                // Solo audífonos o genéricos: nunca se toman las gafas.
-                dao.getConnectedDeviceByType(BluetoothDeviceType.HEADPHONES.name)
-                    ?: dao.getAllDevices().find { it.deviceType == BluetoothDeviceType.HEADPHONES.name && it.isConnected }
-                    ?: dao.getAllDevices().find { it.deviceType == BluetoothDeviceType.HEADPHONES.name }
-                    ?: dao.getAllDevices().find { it.deviceType == BluetoothDeviceType.GENERIC.name }
+                // Solo dispositivos no-gafas (audífonos o BT genéricos): omitir placeholder si ya hay dispositivos reales.
+                val allNonGlasses = dao.getAllDevices().filter { it.deviceType != BluetoothDeviceType.SMART_GLASSES.name }
+                val realNonGlasses = allNonGlasses.filterNot {
+                    it.macAddress.equals(BluetoothDeviceManager.DEFAULT_HEADPHONES_MAC, ignoreCase = true)
+                }
+                val nonGlasses = realNonGlasses.ifEmpty { allNonGlasses }
+                val connected = nonGlasses.filter { it.isConnected }
+                connected.firstOrNull { it.isPrimary }
+                    ?: connected.firstOrNull { it.deviceType == BluetoothDeviceType.HEADPHONES.name }
+                    ?: connected.firstOrNull()
+                    ?: nonGlasses.firstOrNull { it.isPrimary }
+                    ?: nonGlasses.firstOrNull { it.deviceType == BluetoothDeviceType.HEADPHONES.name }
+                    ?: nonGlasses.firstOrNull()
             }
         }
+        val forceSco = Prefs.isGeminiForceScoEnabled(ctx)
+        val keepLiveAudio = Prefs.isGeminiKeepLiveAudioOnScreenOff(ctx)
         if (device != null) {
             currentDevice = device
             targetMac = device.macAddress
@@ -103,20 +116,28 @@ class HeadphoneSettingsViewModel(app: Application) : AndroidViewModel(app) {
                 tts = device.ttsEnabled,
                 autoRead = device.isAudioNotificationEnabled(),
                 activeListening = device.activeListeningEnabled,
+                forceGeminiSco = forceSco,
+                keepLiveAudioOnScreenOff = keepLiveAudio,
                 notificationMode = mode
             )
         } else {
             val bonded = findBondedAudioDevice()
-            val mac = targetMac.ifEmpty { bonded?.first ?: "HEADPHONES-DEFAULT" }
+            val mac = targetMac.ifEmpty { bonded?.first ?: BluetoothDeviceManager.DEFAULT_HEADPHONES_MAC }
             targetMac = mac
-            _state.value = HeadphoneUiState(loaded = true, name = bonded?.second ?: "Auriculares Bluetooth", mac = mac)
+            _state.value = HeadphoneUiState(
+                loaded = true,
+                name = bonded?.second ?: "Auriculares Bluetooth",
+                mac = mac,
+                forceGeminiSco = forceSco,
+                keepLiveAudioOnScreenOff = keepLiveAudio
+            )
         }
     }
 
     @android.annotation.SuppressLint("MissingPermission")
     private fun findBondedAudioDevice(): Pair<String, String?>? = try {
         val bm = ctx.getSystemService(Context.BLUETOOTH_SERVICE) as? android.bluetooth.BluetoothManager
-        val adapter = bm?.adapter ?: android.bluetooth.BluetoothAdapter.getDefaultAdapter()
+        val adapter = bm?.adapter
         adapter?.bondedDevices?.find {
             val cls = it.bluetoothClass?.majorDeviceClass
             val n = it.name ?: ""
@@ -156,18 +177,22 @@ class HeadphoneSettingsViewModel(app: Application) : AndroidViewModel(app) {
     suspend fun save(): Boolean {
         val s = _state.value
         if (!s.loaded) return false
+        Prefs.setGeminiForceScoEnabled(ctx, s.forceGeminiSco)
+        Prefs.setGeminiKeepLiveAudioOnScreenOff(ctx, s.keepLiveAudioOnScreenOff)
         val readNotifs = s.autoRead || s.notificationMode == DeviceNotificationMode.AUDIO_ONLY ||
             s.notificationMode == DeviceNotificationMode.BOTH
         val dao = AppDatabase.getInstance(ctx).bluetoothDeviceDao()
-        val mac = targetMac.ifBlank { "HEADPHONES-DEFAULT" }
+        val mac = targetMac.ifBlank { BluetoothDeviceManager.DEFAULT_HEADPHONES_MAC }
         val base = currentDevice ?: withContext(Dispatchers.IO) { dao.getDevice(mac) } ?: BluetoothDeviceEntity(
-            macAddress = mac, name = s.name.ifBlank { "Auriculares Bluetooth" }, deviceType = BluetoothDeviceType.HEADPHONES.name
+            macAddress = mac,
+            name = s.name.ifBlank { "Auriculares Bluetooth" },
+            deviceType = BluetoothDeviceType.HEADPHONES.name
         )
         val updated = base.copy(
-            tap1Action = s.tap1,
-            tap2Action = s.tap2,
-            tap3Action = s.tap3,
-            longPressAction = s.longPress,
+            tap1Action = CommonDeviceActions.normalize(s.tap1),
+            tap2Action = CommonDeviceActions.normalize(s.tap2),
+            tap3Action = CommonDeviceActions.normalize(s.tap3),
+            longPressAction = CommonDeviceActions.normalize(s.longPress),
             ttsEnabled = s.tts,
             autoReadNotifications = readNotifs,
             notificationMode = s.notificationMode.id,

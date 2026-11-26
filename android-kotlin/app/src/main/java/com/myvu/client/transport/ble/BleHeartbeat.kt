@@ -73,7 +73,15 @@ class BleHeartbeat @JvmOverloads constructor(
         get() = lastDataActivityTime > 0L && (timeProvider.currentTimeMillis() - lastDataActivityTime) < ACTIVE_DATA_TIMEOUT_MS
 
     val interval: Long
-        get() = if (isDataActive) EXTENDED_INTERVAL_MS else STANDARD_INTERVAL_MS
+        get() {
+            val last = lastDataActivityTime
+            val elapsed = if (last > 0L) timeProvider.currentTimeMillis() - last else -1L
+            return when {
+                isDataActive -> EXTENDED_INTERVAL_MS
+                elapsed >= DEEP_IDLE_AFTER_MS -> DEEP_IDLE_INTERVAL_MS
+                else -> STANDARD_INTERVAL_MS
+            }
+        }
 
     fun start() {
         if (isRunning) return
@@ -103,6 +111,8 @@ class BleHeartbeat @JvmOverloads constructor(
         val HEARTBEAT_DATA: ByteArray = byteArrayOf(0, 0, 9, 16, 0)
         const val STANDARD_INTERVAL_MS: Long = 20000L
         const val EXTENDED_INTERVAL_MS: Long = 25000L
+        const val DEEP_IDLE_INTERVAL_MS: Long = 30000L
+        const val DEEP_IDLE_AFTER_MS: Long = 60000L
         const val ACTIVE_DATA_TIMEOUT_MS: Long = 15000L
     }
 }

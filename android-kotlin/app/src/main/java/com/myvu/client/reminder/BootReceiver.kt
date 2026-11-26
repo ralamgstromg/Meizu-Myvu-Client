@@ -19,7 +19,13 @@ class BootReceiver : BroadcastReceiver() {
             Intent.ACTION_TIME_CHANGED == action ||
             Intent.ACTION_TIMEZONE_CHANGED == action
         ) {
-            if (com.myvu.client.core.Prefs.autoReconnectEnabled(context)) {
+            val primaryMac = com.myvu.client.core.Prefs.primaryDeviceMac(context).trim()
+            val glassesMac = com.myvu.client.core.Prefs.targetMac(context).trim()
+            val primaryIsNonGlasses = primaryMac.isNotEmpty() && !primaryMac.equals(glassesMac, ignoreCase = true)
+            if (primaryIsNonGlasses) {
+                com.myvu.client.service.MyvuService.ensureStartedForHeadphones(context)
+                LogBus.log("BootReceiver -> Primary device is non-glasses ($primaryMac); started low-power headphone session on $action")
+            } else if (com.myvu.client.core.Prefs.autoReconnectEnabled(context)) {
                 try {
                     ServiceKeepAliveHelper.ensureServiceRunning(context)
                     LogBus.log("BootReceiver -> Ensured MyvuService running on $action")

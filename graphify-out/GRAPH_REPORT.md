@@ -1,331 +1,374 @@
 # Graph Report - Meizu-Myvu-Client  (2026-11-25)
 
 ## Corpus Check
-- 200 files · ~395,345 words
+- 545 files · ~411,634 words
 - Verdict: corpus is large enough that graph structure adds value.
 
 ## Summary
-- 5937 nodes · 15130 edges · 317 communities (138 shown, 179 thin omitted)
-- Extraction: 98% EXTRACTED · 2% INFERRED · 0% AMBIGUOUS · INFERRED: 290 edges (avg confidence: 0.83)
+- 6075 nodes · 15410 edges · 362 communities (164 shown, 198 thin omitted)
+- Extraction: 98% EXTRACTED · 2% INFERRED · 0% AMBIGUOUS · INFERRED: 283 edges (avg confidence: 0.83)
 - Token cost: 0 input · 0 output
 
 ## Community Hubs (Navigation)
 - Prefs / Context
-- .log / .warn
-- userMessage / SkillRegistry.kt
-- GlassPanelViewModel.kt / dispatchers
-- InboundRouter / InboundRouterTest
-- .error / PhoneActionExecutor
-- .processFullMeeting / MeetingAiProcessor
-- LogBus / AutoSendAccessibilityService.kt
-- GlassesSettingsViewModel / HeadphoneSettingsView
-- ConnectionManager.kt / jsonobject
-- AndroidSpeechRecognizer / VoiceNoteRecorder
-- ChatDao / ChatEngineService
-- .add / ConversationMemory
-- SearchIndex / Kind
-- DevicesViewModel / .buildRows
-- locale / BackupManager.kt
-- TlvBox / .parseFrame
-- VoiceActionRouter / Plan: google assistant parit
-- .handleGesture / TouchGestureManagerTest
 - GlassPanelContent.kt / AiSettingsActivity.kt
-- ConnectionManager / .safeSend
-- PermissionsActivity.kt / intent
-- LogEntry / DeviceSource
-- RecordingDetailActivity / RecordingDetailActivit
-- GlassPanelViewModel / .ready
-- AutoSendAccessibilityService / AutoSendAccessibi
-- SensitiveActionGate / SensitiveActionGateTest.kt
-- SecurePrefs.kt / EcKeyPair.kt
-- .concat / .parse
-- NoteDetailActivity / NoteDetailActivity.kt
-- DevicesContent.kt / HeadphoneSettingsActivity.kt
-- SettingsPages.kt / SettingsSection
-- AiConversation / .askAi
+- DevicesContent.kt / PermissionsActivity.kt
+- .log() / .error()
+- HealthService / VoiceActionRouterTest
+- HomeScreens.kt / DetailComposePanels.kt
+- LogBus / .warn()
+- GlassesScanner / ModernizationCoreTest.kt
+- RecordingDetailActivity.kt / NoteDetailActivity.kt
+- AutoSendAccessibilityService / AutoSendAccessibili
+- AiResponseDelivery / AiProtocol
+- .tryRoute() / TodoRepository
+- RoutinesTest.kt / ScheduleRoutineHandler.kt
+- GlassPanelViewModel.kt / GlassPanelViewModel
+- VoiceActionRouter / Plan: google assistant parity 
+- VoiceRecorderActivity.kt / locale
+- .handleGesture() / TouchGestureManagerTest
+- .beginConnect() / .start()
+- TrackpadActivity.kt / PairingOverlay.kt
+- InboundRouterTest / Test
 - ReminderRepository / Reminder
-- HomeScreens.kt / SettingsComponents.kt
-- ChatSidebarBottomSheet.kt / ChatSidebarBottomShe
+- BluetoothDeviceManager / .refreshActiveDevice()
+- GlassesEventHandler.kt / ActionExecutor
+- .concat() / Pb
+- ConnectionManager / .safeSend()
+- AiConversation / .askAi()
+- AndroidSpeechRecognizer / RecognitionListener
+- .buildRows() / DeviceRulesTest
+- jsonobject / JSONArray
+- AiSettingsScreen() / AiProvider
+- HomeLogicTest.kt / assertnull
 - BleTransport / BleTransport.kt
-- .items / .onCreate
-- .activeConnection / .tryRoute
-- Attachment / DocumentExtractor
-- BluetoothDeviceManager / .refreshActiveDevice
-- VoiceRecorderActivity / VoiceRecorderActivity.kt
-- AiResponseDelivery / AiResponseDeliveryTest
-- GlassesEventHandler / .installListeners
-- GoogleDriveSyncHelper.kt / DocumentExtractor.kt
-- OpenAiTranscriptionClient / WhisperLocalClientTe
-- MirrorNotificationListener / MirrorNotificationL
+- OpenAiTranscriptionClient / Throws
+- NavSession / .stop()
 - RecognitionListener / SttSource
+- InboundRouter / JSONObject
+- MyvuService / MyvuService.kt
+- RoutineRunner.kt / ReminderNotifier.kt
 - SendTelegramHandler.kt / SkillHandler
-- GlassesEventHandlerPolicyTest / GlassesEventHand
-- .applyDefaults / GlassesConfig
-- HealthService / .getFullHealthSummary
-- BleMessageChannel / .feed
-- PairingPhase / PanelRules
+- LocalAiClient / ToolDefinition
+- .applyDefaults() / GlassesConfig
+- ChatDao / Query
+- .parse() / .build()
+- SearchIndex / .search()
+- BleMessageChannel / .feed()
 - WeatherSync / WeatherSync.kt
 - InboundGestureTest / Test
+- AppDatabase.kt / AiConversation.kt
 - ExternalInfoService / JvmStatic
-- .parse / .build
-- BlePairing / .handleKeyReply
-- GattOp / GattOp.kt
-- ActivityLogActivity.kt / .onCreate
-- BackupManagerTest.kt / BackupManagerTest
-- .optimize48kTo16k / Geo.kt
-- TrackpadTest / Trackpad
-- BluetoothDeviceEntity / BluetoothDeviceDao
-- RelaySupervisor / .check
-- HomeLogicTest.kt / HomeLogicTest
-- MyvuService / MyvuService.kt
-- BleHeartbeat / MockScheduler
-- LiveRecordingBottomSheet / LiveRecordingBottomSh
-- GoogleDriveSyncHelper / BackupPage
+- GoogleDriveSyncHelper / BackupPage()
 - LockScreenHelper / SendTrampolineActivity.kt
-- GlassesScanner / GlassesScanner.kt
-- RecordingActionExecutor / PhysicalActionButtonCo
-- GlassesMicStream / GlassesMicStream.kt
-- .onNotificationPosted / Notifications
-- VoiceActionRouterTest / Test
-- .execute / SkillRegistry
-- BackupManager / .restoreBackup
-- .obtain / .recycle
-- MediaPlaybackHelper / Context
-- .play / AudioPlayerManager
-- RoutineAction / ScheduleRoutineHandler.kt
-- NotificationFilterTest / NotificationFilter
-- TouchGestureManager.kt / InboundRouter.kt
-- TextToSpeechHelper / .speak
-- TtsRegressionTest.kt / TtsRegressionTest
-- MeetingAudioRecorder / .startRecording
-- ChatActivity.kt / ChatActivity
-- TrackpadView.kt / TrackpadView
-- PairingOverlay.kt / arrangement
-- HudAnswerPager / .open
-- GestureAction / .isAppAction
-- MindMapController / MindMapController.kt
-- AudioProfiles / AudioProfiles.kt
-- AppLayerTest / TestDelegate
-- AiConversationSttTest.kt / SttProvider
-- ActionExecutor / attempt
-- NavSession / .stop
-- .start / .cancelReconnect
-- VoiceRecordingAdapter.kt / VoiceRecordingAdapter
-- assertequals / ConnectionManagerTest.kt
-- MyvuVoiceInteractionService.kt / .onHandleAssist
-- SystemSettings / JvmStatic
-- .dispatchAction / ActionExecutor
-- .setAutoReconnectEnabled / .onCreate
-- BackupViewModel / .createBackup
-- SpeechAudioSessionTest / SpeechAudioSessionTest.
-- .classifyDevice / BluetoothDeviceManagerTest
-- runtimeenvironment / DailyAssistantAutomationTes
-- asserttrue / assertfalse
-- GoogleOAuthActivity.kt / .onCreate
-- NotesActivity.kt / NotesActivity
-- Source / AiResponse
-- OpusDecoderStream / .feed
-- TranslationSession / HudMessageQueue
-- LockScreenHelper.kt / .onCreate
-- TotalDisconnectHelperTest.kt / AppDatabase
-- NoteRepository / Note
-- FusedLocationSource.kt / FusedLocationSource
-- BleTransportTest.kt / BleTransportTest
-- BtTransport / .connectWithFallback
-- Plan Complete Touchpad Gestures Customization / 
-- AttachmentUiController.kt / AttachmentUiControll
-- AiProtocol / .askText
-- AiSettingsScreen / .actionPolicy
-- HttpCacheTest / HttpCacheTest.kt
-- CodeCalculatorMathHandler / CodeCalculatorMathHa
+- BluetoothDeviceDao / BluetoothDeviceEntity
+- GattOp / GattOp.kt
+- TrackpadTest / Trackpad
+- BlePairing / .handleKeyReply()
+- RecordingDetailActivity / .onCreate()
+- BackupManagerTest.kt / BackupManagerTest
+- ChatActivity.kt / LockScreenHelper.kt
+- SmartTranslateHudHandler.kt / TranslationSession
+- BackupManager / BackupManager.kt
+- ChatEngineService.kt / ChatEngineService
+- MirrorNotificationListener.kt / MirrorNotification
 - BlePackets / ByteArray
-- [SKILL: id {json}] invocation format / Send What
-- .buildNotificationAction / NotificationKeyTest.k
-- .calculateScore / ContactHelperTest
-- .decode / Hex
-- SpeechNormalizerTest / SpeechNormalizer
-- .remember / .wasSpokenRecently
-- VoiceRecordingRepository / VoiceRecording
-- ScheduledRoutine / RoutineStore
-- [SKILL: id {json}] invocation format / Notificac
-- LocalAiClient / .chat
-- BtTransportTest.kt / ByteBuffer
-- ContactHelper / .findBestContactMatch
-- AiChatController.kt / AiChatController
-- Osrm / .route
-- .schedule / BroadcastReceiver
-- Bonding.kt / Bonding
-- SslUtils.kt / .applySslBypass
-- .buildStreamReq / Session
-- TrackpadActivity / .observeConnectionState
-- SettingsComponentsTest.kt / setvalue
-- ConnectionManager & RelaySupervisor (15s SPP Coo
-- 2026-09-11-fix-connection-loop-and-total-disconn
-- AiHttpClient / .postRawInternal
-- NoteAiProcessor / .processNote
-- .getParkingLocation / .testSpatialMemory
-- AppErrorTest.kt / CrashReporter
-- TouchGestureManager / .launchGeminiAssistant
-- MarkdownRenderer.kt / MarkdownRenderer
-- TodoRepository / .insert
-- .sendActionNow / .onSessionReady
-- .spoken / NotificationDigest
-- .onCreate / .onNewIntent
-- TaskChecklistController.kt / TaskChecklistContro
-- DeviceManagementBottomSheet.kt / .show
-- .onCreate / Listener
-- RoutinesTest.kt / assertnull
-- Technical Architecture Specification / AiRespons
-- ConnectionManager / BluetoothDeviceManager
-- .parse / GeminiActionValidatorTest
-- ToolDefinition / ChatMessage
-- EdgeToEdgeHelper.kt / .setupEdgeToEdge
-- HeadphoneGestureManager / .executeAction
+- NotificationAppsViewModel.kt / NotificationAppsVie
+- RecordingActionExecutor / PhysicalActionButtonConf
+- NotesActivity.kt / HomeActivity.kt
+- GlassesMicStream / GlassesMicStream.kt
+- BleTransportTest.kt / AudioChunker.kt
+- assertnotnull / .obtain()
 - ToolCallingIntegrationTest.kt / Skill
-- .encodeFrame / BtTransportTest
-- Transport / TransportListener
-- BackupDialog / Restored
-- RelaySupervisorTest.kt / RelaySupervisorTest
-- TouchGestureManager / PhoneActionExecutor
-- 2026-09-10-gemini-double-tap-and-gemini-live-pla
-- 2026-09-11-device-specific-configuration-interfa
-- Plan: Universal Bluetooth Agent Platform / Plan:
-- .scheduleReminder / ReminderScheduler.kt
-- GlassGesture / .fromCode
-- Weather / .build
-- PreferencesCodec / .import
-- .formatCleanPlainTextForGlasses / Test
-- DeviceNotificationMode / .testDeviceNotification
-- .compose / RoutineRunner
-- ConnectionManagerTest / Test
-- Plan Migracion Gemini LiteLLM Tool Calling / Pla
-- 2026-09-11-gemini-live-and-touchpad-enhancements
-- .candidates / AndroidSpeechLanguagePolicyTest.kt
-- Prefs.kt / Plan: Screen Relock Timeout
+- Geo.kt / RelaySupervisor.kt
+- AudioProfiles / .trace()
+- HeadphoneSettingsViewModel / HeadphoneSettingsView
+- .play() / AudioPlayerManager
+- ActivityLogActivity.kt / .onCreate()
+- TextToSpeechHelper / .speak()
+- VoiceRecordingRepository / LocalDatabase
+- ConnectionManager.kt / LinkProtocol.kt
+- ClaudeAndOpenAiToolCallingTest.kt / AiHttpClient
+- SettingsGestureConfigTest.kt / SettingsGestureConf
+- RoutineScheduler.kt / .schedule()
+- HudAnswerPager / .open()
+- TtsPlayer.kt / TtsPlayer
+- SmallModelTaskPipeline / .analyze()
+- GestureAction / .isAppAction()
+- BluetoothDeviceManager.kt / Bonding.kt
+- FrameReassembler / .encodeFrame()
+- Test / PanelRulesTest
+- SensitiveActionGate / .hold()
+- TouchGestureManager.kt / InboundRouter.kt
+- SystemSettings / JvmStatic
+- BackupViewModel.kt / BackupViewModel
+- TtsRegressionTest.kt / TtsRegressionTest
+- ContextualHudWorker.kt / ServiceWatchdogReceiver.k
+- MediaPlaybackHelper / Context
+- CreateReminderHandler.kt / .parseDetailed()
+- SmartAgendaPlannerHandler / .execute()
+- GlassesEventHandlerPolicyTest / GlassesEventHandle
+- GoogleOAuthActivity.kt / alignment
+- MyvuVoiceInteractionService.kt / .onHandleAssist()
+- TextChunker / normalizer
+- AiConversationSttTest.kt / AiConversationSttTest
+- LogBus.kt / HudMessageQueue
+- ContactHelperTest / Test
+- Osrm / .route()
+- MeetingAudioRecorder / MeetingAudioRecorder.kt
+- .compose() / RoutineRunner
+- ScheduledRoutine / ScheduledRoutine.kt
+- Source / AiResponse
+- ConversationMemory / .add()
+- MeetingAiProcessor / MeetingAiProcessor.kt
+- OpusDecoderStream / .feed()
+- PhoneActionExecutor.kt / ReminderRepository.kt
+- VoiceNoteRecorder / VoiceNoteRecorder.kt
+- .dispatchAction() / ActionExecutor
+- TouchGestureManager / .launchGeminiAssistant()
+- ContactHelper / .calculateScore()
+- SpeechAudioSessionTest / SpeechAudioSessionTest.kt
 - Route / RouteTracker
-- ChatAdapter / .onCreateViewHolder
-- NoteAdapter / ReminderAdapter
-- WaveformVisualizerView.kt / WaveformVisualizerVi
-- .fetch / OpenMeteo
+- RelaySupervisor / .check()
+- SkillRegistry.kt / .initialize()
+- Plan Complete Touchpad Gestures Customization / In
+- ClaudeClient / .chat()
+- OpenAiClient / .chat()
+- HttpCacheTest / HttpCacheTest.kt
+- dispatchers / withcontext
+- EcKeyPair.kt / EcKeyPair
+- CodeCalculatorMathHandler / CodeCalculatorMathHand
+- [SKILL: id {json}] invocation format / Send WhatsA
+- NotificationKeyTest.kt / .buildNotificationAction(
+- DocumentExtractor / .processUriAttachment()
+- .decode() / Hex
+- .remember() / .wasSpokenRecently()
+- FusedLocationSource.kt / FusedLocationSource
+- ConnectionManagerTest / Test
+- BleHeartbeat / HandlerScheduler
+- Listener / Listener
+- Delegate / Delegate
+- Plan: UI Compose & AI Micro-Tasks Unification / bu
+- ConnectionManager / MyvuService (Foreground Servic
+- GlassesSettingsViewModel.kt / GlassesSettingsViewM
+- [SKILL: id {json}] invocation format / Notificacio
+- AiHttpClient / .postRaw()
+- .processAndExecute() / SensitiveActionGate.kt
+- userMessage() / AppError
+- MarkdownRenderer.kt / MarkdownRenderer
+- SecurePrefs.kt / .setSecret()
+- SslUtils.kt / .applySslBypass()
+- BlePairing.kt / StarryCrypto
+- .parseFrame() / .buildFrame()
+- BluetoothDeviceManagerTest / Test
+- HeadphoneGestureManager.kt / HeadphoneGestureManag
+- SkillRegistry / .agenticLoopHoldsSensitiveToolUnti
+- BtTransport / .connectWithFallback()
+- DevicesViewModel / .say()
+- TrackpadActivity / .tick()
+- IdleResourceOptimizationTest.kt / IdleResourceOpti
+- AgentViewModel.kt / AgentViewModel
+- SpeechAudioSession / SpeechAudioSession.kt
+- NoteRepository / Note
+- MediaPlaybackHelper.kt / PlaybackAction
+- .buildStreamReq() / Session
+- assertfalse / NotificationFilterTest
+- ChatActivity / .sendUserQuery()
+- NotesActivity / .onCreate()
+- .items() / PermissionCheck
+- setvalue / mutablestateof
+- 2026-09-11-fix-connection-loop-and-total-disconnec
+- Plan: Universal Bluetooth Agent Platform / Plan: V
+- NoteAiProcessor.kt / NoteAiProcessor
+- SensitiveActionGateTest.kt / SensitiveActionGateTe
+- .getParkingLocation() / .testSpatialMemory()
+- ByteArrayOutputStream / ByteArrayInputStream
+- WhisperLocalClientTest.kt / WhisperLocalClient
+- DocumentExtractor.kt / AttachmentType
+- .formatCleanPlainTextForGlasses() / Test
+- .onSessionReady() / .sendActionNow()
+- .spoken() / NotificationDigest
+- DeviceManagementBottomSheet.kt / .onCreateView()
+- LogFilter / LogFilterTest
+- asserttrue / AgenticModuleIntegrationTest.kt
+- AppLayerTest / Test
+- AgenticToolExecutor (ReAct Loop) / AiConversation
+- .parse() / GeminiActionValidatorTest
+- .load() / InitBurstTest.kt
+- TlvBox / ByteArray
+- Transport / TransportListener
+- TodayViewModel.kt / TodayViewModel
+- assertequals / mutablestateflow
+- handler / RelaySupervisorTest.kt
+- AgenticToolExecutor.kt / AgenticToolExecutor
+- .optimize48kTo16k() / AudioOptimizerTest.kt
+- GlassGesture / .fromCode()
+- Weather / .build()
+- PreferencesCodec / .import()
+- UserProfileAnalyzer.kt / UserProfileAnalyzer
+- uuid / Attachment
+- ContextualHudWorker / ContextualHudEngine
+- .onCreate() / PermissionsActivity
+- BackupDialog / RestoreFromFileConfirm
+- ContextualHudEngineTest / .ctx()
+- BluetoothDeviceManager / InboundRouter
+- Plan Migracion Gemini LiteLLM Tool Calling / Plan 
+- 2026-09-11-gemini-live-and-touchpad-enhancements-p
+- .candidates() / AndroidSpeechLanguagePolicyTest.kt
+- .execute() / HttpRetry
+- RelaySequencer / RelaySession
+- DeviceNotificationMode / .fromId()
+- ActivityLogViewModel.kt / ActivityLogViewModel
+- LogEntry / .build()
+- VoiceRecorderActivity / .onCreate()
+- .fetch() / OpenMeteo
 - ExternalInfoServiceTest / Test
-- HealthServiceTest.kt / HealthServiceTest
-- AiConversation / SensitiveActionGate
-- MirrorNotificationListener / VoiceActionRouter
-- Meizu MYVU AR Glasses Client Overview / Master P
-- QuickAlarmTimerHandler.kt / QuickAlarmTimerHandl
-- HomeActivity Compose Launcher (Hoy, Biblioteca, 
-- AiClient / .chat
-- ClaudeClient / .askWithImage
-- .execute / HttpRetry
-- OpenAiClient / .askWithImage
+- MockScheduler / BleHeartbeatTest.kt
+- TouchGestureManager / MirrorNotificationListener
+- QuickAlarmTimerHandler.kt / QuickAlarmTimerHandler
+- AiClient / .chat()
 - BackupArchive / Writer
 - Config / HeadphoneBargeInTest.kt
-- .testCrashReporterInterception / CrashReporterTe
-- StandaloneAiAndServiceToggleTest.kt / Standalone
-- ContextualHudWorker.kt / ContextualHudWorker
-- .onReady / .connectAudioProfiles
-- CallContactHandler.kt / .execute
-- Android Kotlin Client Documentation / APK Build 
-- .condense / HudSummary
-- .decode / OpusStream
-- NavCommands / JvmStatic
-- SkillToolConverter / .toToolDefinition
-- GattQueue / .dispatchNext
-- NoteVH / ReminderVH
-- Traductor en Vivo iOS screen mockup / Bidirectio
-- TouchGestureManager (Physical Button Isolation &
-- PROJECT_MEMORY.md (Meizu Myvu Client Living Memo
+- GmailService.kt / urlencoder
+- NotificationFilter / .isDuplicateContent()
+- SpeechNormalizerTest / .n()
+- runtimeenvironment / SettingsLogicTest.kt
+- ConnectionManager / BleTransport
 - build-apk.sh / build-apk.sh script
-- .synthesizeOnce / HttpTtsClient
-- ClockSync.kt / ClockSync
-- Teleprompter / .buildContent
-- HttpCache / .get
-- StarryCrypto / .decrypt
-- BirthdayService / .all
-- .fetchUnread / GmailService
-- GestureDescription / GestureResultCallback
-- ConnectionState / BONDING
-- SendSmsHandler.kt / .execute
-- SmartTranslateHudHandler.kt / .execute
-- BleReassembler / .add
-- AgentViewModel / .delete
+- .condense() / HudSummary
+- .decode() / OpusStream
+- ConnectionState / ConnectionState.kt
+- CallContactHandler.kt / .execute()
+- GattQueue / GattQueue.kt
+- LogPreset / .setPreset()
+- LogSourceFilter / .setSourceFilter()
+- asstateflow / ProfileViewModel.kt
+- SearchIndexTest.kt / SearchIndexTest
+- Traductor en Vivo iOS screen mockup / Bidirectiona
+- 2026-09-11-device-specific-configuration-interface
+- HttpTtsClient / .synthesizeOnce()
+- Persona / .fromId()
+- Teleprompter / .buildContent()
+- HttpCache / .get()
+- .parseJsonNode() / MindMapVisualizerHelper
+- BirthdayService / .all()
+- OpenAppHandler.kt / OpenAppHandler
+- BleReassembler / .add()
+- ByteArray / Listener
+- LogLevelFilter / .setLevelFilter()
 - SettingsRoute / SettingsRoute.kt
 - Test / MultimodalAiClientTest
-- ByteArrayInputStream / ResourceSafetyTest.kt
-- Companion Hub main screen (AI assistant, iOS moc
-- 2026-09-11-fix-ui-alignment-and-light-mode-plan 
-- Plan: Unified Activity Log System / Plan: Fix Ed
+- SmallModelTaskPipelineTest.kt / FakeSmallClient
+- TranslationSessionTest.kt / .translateAndPushSplit
+- TestDelegate / Delegate
+- RecordingDelegate / Delegate
+- Test / PermissionCatalogTest
+- Companion Hub main screen (AI assistant, iOS mocku
+- 2026-09-11-fix-ui-alignment-and-light-mode-plan / 
+- HomeActivity (Compose Navigation) / 4-Tab AI Works
 - TtsProvider / TtsProvider.kt
+- SpeechNormalizer / .normalize()
 - LocationSource / Listener
-- .cancelWatchdog / .onReceive
-- AiVoiceRecorderHandler.kt / AiVoiceRecorderHandl
+- Runnable / .onCreate()
+- ReminderScheduler.kt / .scheduleReminder()
+- CalendarEventsHandler.kt / .execute()
+- CurrencyConvertHandler.kt / CurrencyConvertHandler
 - CurrencyRateHandler.kt / CurrencyRateHandler
-- DuckDuckGoSearchHandler.kt / DuckDuckGoSearchHan
-- OpenAppHandler.kt / OpenAppHandler
-- SmartOcrScannerHandler.kt / SmartOcrScannerHandl
-- UnreadWhatsappSummaryHandler.kt / .execute
-- WebPageSummarizerHandler.kt / WebPageSummarizerH
-- WikipediaSearchHandler.kt / WikipediaSearchHandl
-- XTwitterSearchHandler.kt / XTwitterSearchHandler
-- OnTabSelectedListener / TabLayout
-- Cupertino Pro Native (iOS HIG theme) / Companion
-- AR Studio & Teleprompter screen (Companion Hub U
+- DuckDuckGoSearchHandler.kt / DuckDuckGoSearchHandl
+- GoogleSearchHandler.kt / GoogleSearchHandler
+- NewsSearchHandler.kt / NewsSearchHandler
+- RagHistorySearchHandler.kt / .execute()
+- SendEmailHandler.kt / SendEmailHandler
+- SmartOcrScannerHandler.kt / SmartOcrScannerHandler
+- UnreadEmailsSummaryHandler.kt / .execute()
+- UnreadNotificationsHandler.kt / .execute()
+- UnreadTelegramSummaryHandler.kt / .execute()
+- UnreadWhatsappSummaryHandler.kt / .execute()
+- WeatherForecastHandler.kt / WeatherForecastHandler
+- WebPageSummarizerHandler.kt / WebPageSummarizerHan
+- WikipediaSearchHandler.kt / WikipediaSearchHandler
+- PairingPhase / ALMOST
+- Cupertino Pro Native (iOS HIG theme) / Companion H
+- AR Studio & Teleprompter screen (Companion Hub UI 
+- Phase 3: Micro-Task AI Pipeline & Proactive Agent 
+- AgenticToolExecutor / AiHttpClient
+- TouchGestureManager / PhoneActionExecutor
 - AiResponseMode / AiResponseMode.kt
+- AndroidSpeechEngine / AndroidSpeechEngine.kt
 - ConversationState / ConversationState.kt
-- PlaybackAction / NEXT
-- RouteCache / .clear
-- TextWatcher / .afterTextChanged
-- .of / Condition
-- Centro de Dispositivos iOS screen (Companion Hub
-- 2026-09-11-fix-gemini-google-app-hijack-plan / 2
-- ActionPolicy / ActionPolicy.kt
-- QueryCallback / Weather
-- OnSeekBarChangeListener / SeekBar
+- HttpEndpoint.kt / .parse()
+- .of() / Condition
+- Centro de Dispositivos iOS screen (Companion Hub) 
+- ActivityLogActivity / Phase 2: Clutter Cleanup, Pr
+- SpeechAudioSession & TextToSpeechHelper / Plan: Ba
+- AiConversation / VoiceActionRouter
+- TotalDisconnectHelper / MyvuService
+- TextToSpeechHelper / MirrorNotificationListener
+- 2026-09-10-gemini-double-tap-and-gemini-live-plan 
+- 2026-09-11-glasses-action-button-and-headphone-age
+- 2026-09-11-fix-gemini-google-app-hijack-plan / 202
+- Master Protocol (Caveman + CodeGraph + Superpowers
 - StandaloneFeaturesTest.kt / Test
-- Protocolo Caveman + CodeGraph + Superpowers / AG
-- .parse / HttpEndpoint
-- .forManeuver / IcMap
-- .processAndExecute / SkillExecutor.kt
-- ConnectionManagerTeardownTest.kt / ConnectionMan
-- Notas & Mapas screen (iOS design, Companion Hub)
-- SpeechAudioSession & TextToSpeechHelper (Notific
+- PROJECT_MEMORY.md / ANDROID_SETUP_GUIDE.md
+- BluetoothDeviceManager / AppDatabase (Room v6)
+- SmallModelTaskPipeline / MeetingAiProcessor
+- Meizu MYVU AR Glasses Android Client / AI Micro-Ta
+- Protocolo Caveman + CodeGraph + Superpowers / AGEN
+- RelayMessage / RelayMessage.kt
+- ConnectionManagerTeardownTest.kt / ConnectionManag
+- APK Build and Deployment Instructions / Gradle 9.9
+- Notas & Mapas screen (iOS design, Companion Hub) /
+- ActivityLogActivity and LogFilter / LogBus
+- GlassesEventHandler / InboundRouter
+- 2026-09-10-restore-physical-button-and-temple-touc
+- 2026-09-11-fix-real-device-battery-indicators-plan
 - Create Reminder Skill / Calendar Events Skill
-- Currency Convert Skill / Calculator Math Financi
+- Currency Convert Skill / Calculator Math Financial
 - DuckDuckGo Search Skill / Google Search Skill
-- Gemini Live Assistant Skill / Health Summary Ski
+- Gemini Live Assistant Skill / Health Summary Skill
 - ActionCommand / ActionCommand.kt
-- ic_launcher_ar app icon (neon cyan smart glasses
-- Plan: Prioritized Sequential Contact Search and 
-- Plan: Quick AI Access and Sidebar Menu / NotesAc
-- captured_init.txt (btcsnoop init burst) / Phone-
+- ic_launcher_ar app icon (neon cyan smart glasses o
+- CommonDeviceActions / GlassesSettingsActivity
+- OpenAiTranscriptionClient / AudioChunker
+- MyvuTheme and MyvuComponents / 100% Jetpack Compos
+- captured_init.txt (btcsnoop init burst) / Phone-to
 - Media Control Skill / Open App Skill
 - Call Contact Skill / Send Email Skill
-- Planificador Inteligente de Agenda / Consulta de
+- Planificador Inteligente de Agenda / Consulta del 
 - TlvTags.kt / TlvTags
-- Listener / .onStatusChanged
-- build.sh / build.sh script
-- Special permissions (Notification access, Access
-- Plan Update Dependencies to Latest / Plan Update
-- 2026-09-10-remove-unused-dependencies / Remove m
+- Listener / .onStatusChanged()
+- Special permissions (Notification access, Accessib
+- ChatActivity / 100% Standalone AI Guarantee
+- ContactHelper / Prioritized Contact Search & Seman
+- LinkProtocol & LinkCommands / TlvBox & TlvTags (TL
+- BackupManager v2 / SearchIndex (FTS4)
+- Gradle 9.9.2 / AGP 9.5.2 / JDK 25 / SDK 36-37 / 16
+- Plan Update Dependencies to Latest / Plan Update B
+- 2026-09-10-remove-unused-dependencies / Remove med
+- Skill: run-workflow (Dynamic Python Agent Orchestr
 - AI Voice Recorder Skill
 - Create Note Skill
+- Skill: rag-history-search (Local History Semantic 
 - Pronóstico del Clima
 - Resumen de Páginas Web
 - Búsqueda en X / Twitter
+- AndroidSpeechRecognizer
+- GlassesScanner
+- Prefs
 - Plan: fix android sdk location
 - Weather Forecast Skill
 
 ## God Nodes (most connected - your core abstractions)
-1. `Prefs` - 172 edges
-2. `LogBus` - 160 edges
-3. `ConnectionManager` - 139 edges
-4. `PhoneActionExecutor` - 77 edges
-5. `AiConversation` - 57 edges
-6. `BluetoothDeviceManager` - 50 edges
-7. `RecordingDetailActivity` - 43 edges
-8. `MyvuService` - 42 edges
-9. `userMessage()` - 41 edges
-10. `GlassPanelViewModel` - 40 edges
+1. `Prefs` - 184 edges
+2. `ConnectionManager` - 156 edges
+3. `LogBus` - 119 edges
+4. `PhoneActionExecutor` - 72 edges
+5. `BluetoothDeviceManager` - 56 edges
+6. `MyvuService` - 53 edges
+7. `AiConversation` - 51 edges
+8. `BleTransport` - 43 edges
+9. `MyvuTheme` - 43 edges
+10. `GlassPanelViewModel` - 41 edges
 
 ## Surprising Connections (you probably didn't know these)
 - `Call Contact` --semantically_similar_to--> `VoIP Call (WhatsApp, Teams, Google Chat)`  [INFERRED] [semantically similar]
@@ -344,8 +387,13 @@
 
 ## Hyperedges (group relationships)
 - **Agent instruction files** — android_kotlin_agents_md, android_kotlin_claude_md, android_kotlin_gemini_md [EXTRACTED 1.00]
+- **BLE/RFCOMM Link Stability and Zero-Idle Power Subsystem** — android_kotlin_docs_project_memory_connection_manager, android_kotlin_docs_project_memory_ble_transport, android_kotlin_docs_project_memory_gatt_queue, android_kotlin_docs_project_memory_ble_heartbeat, android_kotlin_docs_project_memory_relay_supervisor, android_kotlin_docs_project_memory_passive_ble_scan_receiver, android_kotlin_docs_project_memory_zero_idle_power_design [EXTRACTED 1.00]
 - **Paired device control cards** — android_kotlin_design_stitch_smartwear_ai_hub_centro_de_dispositivos_ios_screen_gafas_ar_vision_pro, android_kotlin_design_stitch_smartwear_ai_hub_centro_de_dispositivos_ios_screen_auriculares_sonic_pulse, android_kotlin_design_stitch_smartwear_ai_hub_centro_de_dispositivos_ios_screen_smartwatch_biosync [EXTRACTED 1.00]
+- **Dual Bluetooth Transport & Zero-Idle Lifecycle** — android_kotlin_docs_architecture_ble_transport, android_kotlin_docs_architecture_bt_transport, android_kotlin_docs_architecture_connection_manager, android_kotlin_docs_architecture_relay_supervisor, android_kotlin_docs_architecture_audio_profiles, android_kotlin_docs_architecture_passive_ble_scan_receiver, android_kotlin_docs_architecture_total_disconnect_helper, android_kotlin_docs_architecture_myvu_service [EXTRACTED 1.00]
+- **Glasses Input Routing, Gesture Synthesis & Action Gate** — android_kotlin_docs_architecture_inbound_router, android_kotlin_docs_architecture_glasses_event_handler, android_kotlin_docs_architecture_touch_gesture_manager, android_kotlin_docs_architecture_sensitive_action_gate, android_kotlin_docs_architecture_auto_send_accessibility_service, android_kotlin_docs_architecture_lock_screen_helper [EXTRACTED 1.00]
 - **Hub screen main layout regions** — android_kotlin_design_stitch_smartwear_ai_hub_hub_principal_asistente_ia_ios_screen_connected_devices_carousel, android_kotlin_design_stitch_smartwear_ai_hub_hub_principal_asistente_ia_ios_screen_companion_ai_chat, android_kotlin_design_stitch_smartwear_ai_hub_hub_principal_asistente_ia_ios_screen_quick_action_chips, android_kotlin_design_stitch_smartwear_ai_hub_hub_principal_asistente_ia_ios_screen_bottom_tab_bar [EXTRACTED 1.00]
+- **Micro-Task AI Pipeline for Small & Local Models** — android_kotlin_docs_architecture_small_model_task_pipeline, android_kotlin_docs_architecture_text_chunker, android_kotlin_docs_architecture_audio_chunker_merger, android_kotlin_docs_architecture_tts_player, android_kotlin_docs_architecture_translation_session, android_kotlin_docs_architecture_agentic_tool_executor [EXTRACTED 1.00]
+- **Micro-Task Map-Reduce AI & Transcription Pipeline** — android_kotlin_docs_project_memory_small_model_task_pipeline, android_kotlin_docs_project_memory_text_chunker, android_kotlin_docs_project_memory_audio_chunker, android_kotlin_docs_project_memory_transcript_merger, android_kotlin_docs_project_memory_note_ai_processor, android_kotlin_docs_project_memory_meeting_ai_processor, android_kotlin_docs_project_memory_small_model_microtask_rationale [EXTRACTED 1.00]
 - **Currency skills** — android_kotlin_app_src_main_assets_skills_built_in_currency_convert_skill, android_kotlin_app_src_main_assets_skills_built_in_currency_rate_skill, android_kotlin_app_src_main_assets_skills_built_in_code_calculator_math_skill [INFERRED 0.75]
 - **Glasses battery and power drain plans** — android_kotlin_docs_superpowers_plans_2026_09_10_glasses_battery_drain_and_active_listening_fix, android_kotlin_docs_superpowers_plans_2026_09_10_gemini_audio_sco_battery_resource_optimization_plan, android_kotlin_docs_superpowers_plans_2026_09_11_fix_connection_loop_and_total_disconnect_plan, android_kotlin_docs_superpowers_plans_2026_09_11_fix_real_device_battery_indicators_plan [INFERRED 0.75]
 - **Live translation screen core controls** — android_kotlin_design_stitch_smartwear_ai_hub_traductor_en_vivo_ios_screen_audio_channel_toggle, android_kotlin_design_stitch_smartwear_ai_hub_traductor_en_vivo_ios_screen_hud_subtitles_toggle, android_kotlin_design_stitch_smartwear_ai_hub_traductor_en_vivo_ios_screen_language_selector, android_kotlin_design_stitch_smartwear_ai_hub_traductor_en_vivo_ios_screen_action_bar [INFERRED 0.75]
@@ -364,586 +412,686 @@
 - **Plans modifying VoiceActionRouter** — android_kotlin_docs_superpowers_plans_2026_09_09_currency_misrouting_and_news_clean_fix, android_kotlin_docs_superpowers_plans_2026_09_09_expand_calendar_fastpath_and_optimize_ai_payload, android_kotlin_docs_superpowers_plans_2026_09_09_external_app_and_media_control_newpipe_opentune, android_kotlin_docs_superpowers_plans_2026_09_09_fuzzy_contact_matching_and_messaging_enhancement, android_kotlin_docs_superpowers_plans_2026_09_09_google_assistant_parity_and_lockscreen_control, android_kotlin_docs_superpowers_plans_2026_09_09_live_web_search_news_stocks_currency, android_kotlin_docs_superpowers_plans_2026_09_09_lockscreen_universal_messaging_autosend, android_kotlin_docs_superpowers_plans_2026_09_09_log_analysis_and_findings_resolution_plan [INFERRED 0.85]
 - **Information search skills** — skills_built_in_google_search_skill, skills_built_in_duckduckgo_search_skill, skills_built_in_news_search_skill, skills_built_in_wikipedia_search_skill, skills_built_in_x_twitter_search_skill [INFERRED 0.85]
 - **Web and news search skills** — android_kotlin_app_src_main_assets_skills_built_in_google_search_skill, android_kotlin_app_src_main_assets_skills_built_in_duckduckgo_search_skill, android_kotlin_app_src_main_assets_skills_built_in_news_search_skill [INFERRED 0.85]
-- **Glasses Input & Gesture Pipeline** — android_kotlin_docs_project_memory_inboundrouter, android_kotlin_docs_project_memory_glasseseventhandler, android_kotlin_docs_project_memory_touchgesturemanager, android_kotlin_docs_project_memory_glassgesture, android_kotlin_docs_project_memory_connectionmanager [EXTRACTED 1.00]
-- **Agentic AI Execution & Security Pipeline** — android_kotlin_docs_project_memory_aiconversation, android_kotlin_docs_project_memory_localaiclient, android_kotlin_docs_project_memory_agentictoolexecutor, android_kotlin_docs_project_memory_skillregistry, android_kotlin_docs_project_memory_sensitiveactiongate [EXTRACTED 1.00]
-- **Multi-Device Notification & TTS Audio Pipeline** — android_kotlin_docs_project_memory_mirrornotificationlistener, android_kotlin_docs_project_memory_bluetoothdevicemanager, android_kotlin_docs_project_memory_texttospeechhelper, android_kotlin_docs_project_memory_speechaudiosession, android_kotlin_docs_project_memory_recentspeech [EXTRACTED 1.00]
-- **Meizu MYVU Glasses Transport, Protocol, and Input Policy Stack** — android_kotlin_docs_architecture_bt_ble_transport, android_kotlin_docs_architecture_protocol_layer, android_kotlin_docs_architecture_connection_manager, android_kotlin_docs_architecture_inbound_router, android_kotlin_docs_architecture_glasses_event_handler, android_kotlin_docs_architecture_touch_gesture_manager [EXTRACTED 1.00]
-- **AI Safety Gate, ReAct Execution, HUD Delivery, and Audio Ducking Pipeline** — android_kotlin_docs_architecture_ai_conversation, android_kotlin_docs_architecture_skills_engine, android_kotlin_docs_architecture_sensitive_action_gate, android_kotlin_docs_architecture_hud_delivery, android_kotlin_docs_architecture_mirror_notification_listener, android_kotlin_docs_architecture_speech_audio_session [EXTRACTED 1.00]
-- **Project Governance, Documentation, and Modernization Plans** — agents_master_protocol, readme_repo_overview, android_kotlin_readme_client_doc, android_kotlin_docs_architecture_spec, android_kotlin_docs_superpowers_plans_2026_11_25_modernization_doc [INFERRED 0.95]
+- **Hands-Free Glass Gesture, Agentic Execution, Safety Gate and TTS Flow** — android_kotlin_docs_project_memory_inbound_router, android_kotlin_docs_project_memory_glasses_event_handler, android_kotlin_docs_project_memory_touch_gesture_manager, android_kotlin_docs_project_memory_ai_conversation, android_kotlin_docs_project_memory_agentic_tool_executor, android_kotlin_docs_project_memory_sensitive_action_gate, android_kotlin_docs_project_memory_tts_player [INFERRED 0.95]
+- **Project Governance, Documentation, and Modernization Plans** — agents_master_protocol, android_kotlin_docs_superpowers_plans_2026_11_25_modernization_doc [INFERRED 0.95]
 
-## Communities (317 total, 179 thin omitted)
+## Communities (362 total, 198 thin omitted)
 
 ### Community 0 - "Prefs / Context"
 Cohesion: 0.09
-Nodes (3): Prefs, NotificationsPage(), VoicePage()
+Nodes (4): Prefs, NotificationsPage(), PrefTextField(), VoicePage()
 
-### Community 1 - ".log / .warn"
-Cohesion: 0.05
-Nodes (6): Callback, TtsPlayer, UtteranceProgressListener, Callback, LogBusRedactionTest, LogBusTest
-
-### Community 2 - "userMessage / SkillRegistry.kt"
-Cohesion: 0.05
-Nodes (17): AppError, Device, Network, Permission, Timeout, Unknown, userMessage(), CalendarEventsHandler (+9 more)
-
-### Community 3 - "GlassPanelViewModel.kt / dispatchers"
-Cohesion: 0.07
-Nodes (7): GlassesUiState, TodayUiState, TodayViewModel, PanelUiState, RecentItem, ProfileUiState, ProfileViewModel
-
-### Community 4 - "InboundRouter / InboundRouterTest"
-Cohesion: 0.05
-Nodes (15): AiTriggerListener, BatteryUpdateListener, InboundRouter, ParsedGesture, Sender, TouchGestureListener, WeatherRequestListener, InboundRouterTest (+7 more)
-
-### Community 6 - ".processFullMeeting / MeetingAiProcessor"
+### Community 1 - "GlassPanelContent.kt / AiSettingsActivity.kt"
 Cohesion: 0.06
-Nodes (12): AiProvider, CLAUDE, GROQ, LOCAL, NVIDIA, OPENAI, CompletionCallback, MeetingAiProcessor (+4 more)
+Nodes (27): AiSettingsActivity, label(), LocaleOption, ChoiceRow(), NavRow(), RowDivider(), SettingsSection(), SwitchRow() (+19 more)
 
-### Community 8 - "GlassesSettingsViewModel / HeadphoneSettingsView"
+### Community 2 - "DevicesContent.kt / PermissionsActivity.kt"
 Cohesion: 0.05
-Nodes (6): CommonDeviceActions, DeviceActionItem, GlassesSettingsViewModel, HeadphoneSettingsViewModel, HeadphoneUiState, SettingsGestureConfigTest
+Nodes (12): ConnectActivity, DeviceSettingsScaffold(), configure(), open(), DevicesActivity, GlassesSettingsActivity, HeadphoneSettingsActivity, NotificationAppsActivity (+4 more)
 
-### Community 9 - "ConnectionManager.kt / jsonobject"
+### Community 4 - "HealthService / VoiceActionRouterTest"
+Cohesion: 0.05
+Nodes (3): HealthService, VoiceActionRouterTest, HealthServiceTest
+
+### Community 5 - "HomeScreens.kt / DetailComposePanels.kt"
+Cohesion: 0.07
+Nodes (26): AiQaChatSection(), AttachmentCard(), AttachmentsSection(), DetailQaMessage, MindMapSection(), ParsedTask, TaskChecklistSection(), ActionBanner() (+18 more)
+
+### Community 6 - "LogBus / .warn()"
+Cohesion: 0.06
+Nodes (16): DeviceSource, AI, ALL, BLUETOOTH, GLASSES, PHONE, EntryListener, Listener (+8 more)
+
+### Community 7 - "GlassesScanner / ModernizationCoreTest.kt"
+Cohesion: 0.06
+Nodes (7): CrashReporter, PassiveBleScanReceiver, Callback, GlassesScanner, ScanCallback, AppErrorTest, ModernizationCoreTest
+
+### Community 8 - "RecordingDetailActivity.kt / NoteDetailActivity.kt"
+Cohesion: 0.05
+Nodes (3): NoteDetailActivity, SingleFieldEditDialog(), MyvuSemanticColors
+
+### Community 9 - "AutoSendAccessibilityService / AutoSendAccessibili"
+Cohesion: 0.07
+Nodes (4): AutoSendAccessibilityService, GestureResultCallback, GestureResultCallback, AutoSendAccessibilityServiceTest
+
+### Community 10 - "AiResponseDelivery / AiProtocol"
 Cohesion: 0.08
-Nodes (7): WavAudioEncoder, AppLayer, SslUtils, LinkCommands, LinkMessage, MsgType, ByteArrayOutputStream
+Nodes (8): AiResponseDelivery, Speaker, AiProtocol, AiResponseDeliveryTest, DelayedSpeaker, FakeSpeaker, RecordingSpeaker, AiProtocolTest
 
-### Community 10 - "AndroidSpeechRecognizer / VoiceNoteRecorder"
-Cohesion: 0.06
-Nodes (6): AndroidSpeechEngine, AndroidSpeechRecognizer, RecognitionListener, Callbacks, TranscriptionCallback, VoiceNoteRecorder
-
-### Community 11 - "ChatDao / ChatEngineService"
-Cohesion: 0.06
-Nodes (7): ChatDao, ChatMessage, ChatSession, UserProfile, UserProfileAnalyzer, ChatEngineBinder, ChatEngineService
-
-### Community 12 - ".add / ConversationMemory"
-Cohesion: 0.06
-Nodes (12): ConversationMemory, Turn, ContextualHudEngine, HudCard, HudContext, AppListRules, AppRow, NotificationAppsUiState (+4 more)
-
-### Community 13 - "SearchIndex / Kind"
+### Community 11 - ".tryRoute() / TodoRepository"
 Cohesion: 0.07
-Nodes (14): LocalDatabase, Helper, Hit, Kind, CHAT, NOTE, RECORDING, REMINDER (+6 more)
+Nodes (7): CalendarService, DailyBriefingService, RoutineManager, VoiceActionRouter, TodoItem, TodoRepository, DailyAssistantAutomationTest
 
-### Community 14 - "DevicesViewModel / .buildRows"
-Cohesion: 0.07
-Nodes (17): ConfigureTarget, GLASSES, HEADPHONES, NONE, ConnectPath, AUDIO_PROFILE, GLASSES_SERVICE, DeviceRow (+9 more)
-
-### Community 16 - "TlvBox / .parseFrame"
+### Community 12 - "RoutinesTest.kt / ScheduleRoutineHandler.kt"
 Cohesion: 0.06
-Nodes (8): RelaySession, Entry, InitBurst, Relay, RelayMessage, RelaySequencer, TlvBox, TlvBoxTest
+Nodes (16): ClockSync, ScheduleRoutineHandler, RoutinesTest, Plan: Migrate Glasses Settings and Fix Brightness, GlassesSettingsActivity, Prefs, SettingsActivity, Plan: Screen Relock Timeout (+8 more)
 
-### Community 17 - "VoiceActionRouter / Plan: google assistant parit"
+### Community 13 - "GlassPanelViewModel.kt / GlassPanelViewModel"
+Cohesion: 0.06
+Nodes (8): GlassPanelViewModel, OpenChat, OpenNotificationAccess, OpenTeleprompterNote, PanelEvent, PanelUiState, RecentItem, RequestDozeExemption
+
+### Community 14 - "VoiceActionRouter / Plan: google assistant parity "
 Cohesion: 0.05
 Nodes (51): Plan: auto connect bluetooth audio, Plan: complete disconnect and battery saving, Plan: currency misrouting and news clean fix, Plan: eliminate false relay retry and whisper prompt, Plan: expand calendar fastpath and optimize ai payload, Plan: external app and media control newpipe opentune, Plan: fix auto search and phantom mac, Plan: fix local openai client response (+43 more)
 
-### Community 19 - "GlassPanelContent.kt / AiSettingsActivity.kt"
+### Community 15 - "VoiceRecorderActivity.kt / locale"
 Cohesion: 0.08
-Nodes (9): AiSettingsActivity, label(), AccessibilityCard(), GlassPanelContent(), stateColor(), ToolField(), ChoiceDialog(), copy() (+1 more)
+Nodes (6): LiveRecorderModalSheet(), RecordingItemCard(), VoiceRecorderScreen(), Plan: Quick AI Access and Sidebar Menu, NotesActivity, Sidebar Navigation Drawer
 
-### Community 21 - "PermissionsActivity.kt / intent"
-Cohesion: 0.11
-Nodes (7): DevicesActivity, HomeActivity, NotificationAppsActivity, MyvuTheme(), Plan: Service Toggle and Standalone AI Guarantee, MyvuService, TotalDisconnectHelper
+### Community 17 - ".beginConnect() / .start()"
+Cohesion: 0.09
+Nodes (3): Callback, Callback, Listener
 
-### Community 22 - "LogEntry / DeviceSource"
+### Community 18 - "TrackpadActivity.kt / PairingOverlay.kt"
 Cohesion: 0.07
-Nodes (22): DeviceSource, AI, ALL, BLUETOOTH, GLASSES, PHONE, LogEntry, LogMessage (+14 more)
+Nodes (4): PairingOverlay(), Rings(), TrackpadScreen(), TrackpadSurface()
 
-### Community 24 - "GlassPanelViewModel / .ready"
-Cohesion: 0.07
-Nodes (6): GlassPanelViewModel, OpenChat, OpenNotificationAccess, OpenTeleprompterNote, PanelEvent, RequestDozeExemption
+### Community 19 - "InboundRouterTest / Test"
+Cohesion: 0.08
+Nodes (8): InboundRouterTest, AiTriggerListener, BatteryUpdateListener, BatteryUpdateListener, Sender, BatteryUpdateListener, BatteryUpdateListener, Sent
 
-### Community 26 - "SensitiveActionGate / SensitiveActionGateTest.kt"
+### Community 20 - "ReminderRepository / Reminder"
 Cohesion: 0.10
-Nodes (7): Decision, ALLOW, CONFIRM, DENY, Pending, SensitiveActionGate, SensitiveActionGateTest
+Nodes (5): TotalDisconnectHelper, Reminder, ReminderRepository, ReminderReceiver, StandaloneAiAndServiceToggleTest
 
-### Community 28 - ".concat / .parse"
+### Community 22 - "GlassesEventHandler.kt / ActionExecutor"
+Cohesion: 0.10
+Nodes (4): Delegate, GlassesEventHandler, ActionExecutor, attempt()
+
+### Community 23 - ".concat() / Pb"
 Cohesion: 0.15
 Nodes (3): Pb, PbValue, PbTest
 
-### Community 30 - "DevicesContent.kt / HeadphoneSettingsActivity.kt"
+### Community 26 - "AndroidSpeechRecognizer / RecognitionListener"
 Cohesion: 0.10
-Nodes (8): DeviceSettingsScaffold(), DeviceCard(), DevicesContent(), MenuItem(), MenuScope, StatusBanner(), GlassesSettingsActivity, HeadphoneSettingsActivity
+Nodes (3): AndroidSpeechRecognizer, RecognitionListener, Callbacks
 
-### Community 31 - "SettingsPages.kt / SettingsSection"
-Cohesion: 0.13
-Nodes (18): ChoiceRow(), NavRow(), RowDivider(), SettingsSection(), SwitchRow(), ActionChoiceRow(), DeviceHeaderSection(), NotificationModeRow() (+10 more)
-
-### Community 33 - "ReminderRepository / Reminder"
-Cohesion: 0.10
-Nodes (4): Reminder, ReminderRepository, ReminderActionReceiver, ReminderReceiver
-
-### Community 34 - "HomeScreens.kt / SettingsComponents.kt"
-Cohesion: 0.09
-Nodes (9): RoutineFormat, AgentScreen(), HitCard(), LabeledCheck(), LibraryScreen(), openHit(), RoutineEditor(), TemplateDialog() (+1 more)
-
-### Community 35 - "ChatSidebarBottomSheet.kt / ChatSidebarBottomShe"
-Cohesion: 0.10
-Nodes (3): ChatAdapter, ChatSidebarBottomSheet, ChatViewHolder
-
-### Community 37 - ".items / .onCreate"
-Cohesion: 0.10
-Nodes (15): BatteryExemption, PermissionAction, PermissionCatalog, PermissionCheck, ACCESSIBILITY, BATTERY, EXACT_ALARMS, NOTIFICATION_LISTENER (+7 more)
-
-### Community 38 - ".activeConnection / .tryRoute"
-Cohesion: 0.12
-Nodes (4): CalendarService, DailyBriefingService, RoutineManager, VoiceActionRouter
-
-### Community 39 - "Attachment / DocumentExtractor"
+### Community 27 - ".buildRows() / DeviceRulesTest"
 Cohesion: 0.11
-Nodes (9): DocumentExtractor, Attachment, AttachmentType, EXCEL, IMAGE, OTHER, PDF, TEXT (+1 more)
+Nodes (14): ConfigureTarget, GLASSES, HEADPHONES, NONE, ConnectPath, AUDIO_PROFILE, GLASSES_SERVICE, DeviceRow (+6 more)
 
-### Community 42 - "AiResponseDelivery / AiResponseDeliveryTest"
-Cohesion: 0.13
-Nodes (6): AiResponseDelivery, Speaker, AiResponseDeliveryTest, DelayedSpeaker, FakeSpeaker, RecordingSpeaker
-
-### Community 43 - "GlassesEventHandler / .installListeners"
-Cohesion: 0.09
-Nodes (4): Delegate, GlassesEventHandler, Delegate, Delegate
-
-### Community 45 - "OpenAiTranscriptionClient / WhisperLocalClientTe"
-Cohesion: 0.12
-Nodes (3): OpenAiTranscriptionClient, WhisperLocalClient, WhisperLocalClientTest
-
-### Community 46 - "MirrorNotificationListener / MirrorNotificationL"
+### Community 29 - "AiSettingsScreen() / AiProvider"
 Cohesion: 0.10
-Nodes (3): MirrorNotificationListener, UnreadEmailsSummaryHandler, UnreadNotificationsHandler
+Nodes (9): AiProvider, CLAUDE, GROQ, LOCAL, NVIDIA, OPENAI, AiSettingsScreen(), ConnectionTest() (+1 more)
 
-### Community 47 - "RecognitionListener / SttSource"
+### Community 30 - "HomeLogicTest.kt / assertnull"
+Cohesion: 0.10
+Nodes (8): RoutineFormat, HomeRules, HomeTab, AGENT, LIBRARY, SETTINGS, TODAY, HomeLogicTest
+
+### Community 32 - "OpenAiTranscriptionClient / Throws"
+Cohesion: 0.14
+Nodes (4): OpenAiTranscriptionClient, AudioChunker, DecodedPcm, AudioChunkerTest
+
+### Community 33 - "NavSession / .stop()"
+Cohesion: 0.12
+Nodes (4): NavCommands, NavSession, Listener, Sender
+
+### Community 34 - "RecognitionListener / SttSource"
 Cohesion: 0.11
 Nodes (3): Listener, SttSource, RecognitionListener
 
-### Community 48 - "SendTelegramHandler.kt / SkillHandler"
+### Community 35 - "InboundRouter / JSONObject"
+Cohesion: 0.14
+Nodes (7): AiTriggerListener, BatteryUpdateListener, InboundRouter, ParsedGesture, Sender, TouchGestureListener, WeatherRequestListener
+
+### Community 37 - "RoutineRunner.kt / ReminderNotifier.kt"
+Cohesion: 0.13
+Nodes (3): Notifications, ReminderActionReceiver, ReminderNotifier
+
+### Community 38 - "SendTelegramHandler.kt / SkillHandler"
 Cohesion: 0.12
 Nodes (7): AppMediaControlHandler, HealthSummaryHandler, SendTelegramHandler, SendWhatsappHandler, VoipCallHandler, SkillHandler, SkillResult
 
-### Community 52 - "BleMessageChannel / .feed"
-Cohesion: 0.19
-Nodes (4): AckCallback, BleMessageChannel, Receiver, Writer
+### Community 39 - "LocalAiClient / ToolDefinition"
+Cohesion: 0.13
+Nodes (5): LocalAiClient, ChatCompletionResult, ChatMessage, ToolCall, ToolDefinition
 
-### Community 53 - "PairingPhase / PanelRules"
-Cohesion: 0.11
-Nodes (13): Auto, Invalid, MacInput, PairingPhase, ALMOST, FAILED, FOUND, IDLE (+5 more)
+### Community 41 - "ChatDao / Query"
+Cohesion: 0.14
+Nodes (3): ChatDao, ChatSession, UserProfile
 
-### Community 54 - "WeatherSync / WeatherSync.kt"
-Cohesion: 0.15
-Nodes (5): QueryCallback, Sender, WeatherSync, Listener, Listener
-
-### Community 55 - "InboundGestureTest / Test"
-Cohesion: 0.12
-Nodes (3): GestureEvent, InboundGestureTest, Sender
-
-### Community 57 - ".parse / .build"
+### Community 42 - ".parse() / .build()"
 Cohesion: 0.17
 Nodes (3): DeviceId, LinkProtocol, LinkProtocolTest
 
-### Community 58 - "BlePairing / .handleKeyReply"
-Cohesion: 0.12
-Nodes (8): DeviceInfo, BlePairing, Callback, Step, AWAIT_KEY_REPLY, AWAIT_VERSION, DONE, IDLE
+### Community 43 - "SearchIndex / .search()"
+Cohesion: 0.16
+Nodes (10): Hit, Kind, CHAT, NOTE, RECORDING, REMINDER, TODO, SearchIndex (+2 more)
 
-### Community 59 - "GattOp / GattOp.kt"
+### Community 44 - "BleMessageChannel / .feed()"
+Cohesion: 0.19
+Nodes (4): AckCallback, BleMessageChannel, Receiver, Writer
+
+### Community 45 - "WeatherSync / WeatherSync.kt"
+Cohesion: 0.15
+Nodes (5): QueryCallback, Sender, WeatherSync, Listener, Listener
+
+### Community 46 - "InboundGestureTest / Test"
+Cohesion: 0.12
+Nodes (3): GestureEvent, InboundGestureTest, Sender
+
+### Community 47 - "AppDatabase.kt / AiConversation.kt"
+Cohesion: 0.11
+Nodes (6): BluetoothDeviceType, GENERIC, HEADPHONES, SMART_GLASSES, AppDatabase, TotalDisconnectHelperTest
+
+### Community 50 - "GoogleDriveSyncHelper / BackupPage()"
+Cohesion: 0.17
+Nodes (4): DriveBackupInfo, GoogleDriveSyncHelper, BackupPage(), Restored
+
+### Community 51 - "LockScreenHelper / SendTrampolineActivity.kt"
+Cohesion: 0.13
+Nodes (3): LockScreenHelper, KeyguardDismissCallback, SendTrampolineActivity
+
+### Community 53 - "GattOp / GattOp.kt"
 Cohesion: 0.13
 Nodes (5): GattOp, GattOp, GattOp, GattOp, GattOp
 
-### Community 60 - "ActivityLogActivity.kt / .onCreate"
-Cohesion: 0.11
-Nodes (5): ActivityLogActivity, EmptyState(), levelLabel(), LogList(), sourceLabel()
-
-### Community 62 - ".optimize48kTo16k / Geo.kt"
-Cohesion: 0.11
-Nodes (3): AudioOptimizer, AudioOptimizerTest, VadSensitivityTest
-
-### Community 65 - "RelaySupervisor / .check"
-Cohesion: 0.10
-Nodes (7): Delegate, RelaySupervisor, Plan: Eliminate RFCOMM Ping-Pong Battery Drain, sppServerSuspended, Plan: Fix Relay Battery Drain and Latency, AiConversation, SPP server control
-
-### Community 66 - "HomeLogicTest.kt / HomeLogicTest"
-Cohesion: 0.11
-Nodes (7): HomeRules, HomeTab, AGENT, LIBRARY, SETTINGS, TODAY, HomeLogicTest
-
-### Community 67 - "MyvuService / MyvuService.kt"
-Cohesion: 0.13
-Nodes (3): LocalBinder, MyvuService, HudNavigationHandler
-
-### Community 68 - "BleHeartbeat / MockScheduler"
-Cohesion: 0.13
-Nodes (7): BleHeartbeat, HandlerScheduler, Scheduler, TimeProvider, BleHeartbeatTest, MockScheduler, MockTimeProvider
-
-### Community 69 - "LiveRecordingBottomSheet / LiveRecordingBottomSh"
+### Community 55 - "BlePairing / .handleKeyReply()"
 Cohesion: 0.12
-Nodes (3): Listener, LiveRecordingBottomSheet, Listener
+Nodes (8): DeviceInfo, BlePairing, Callback, Step, AWAIT_KEY_REPLY, AWAIT_VERSION, DONE, IDLE
 
-### Community 70 - "GoogleDriveSyncHelper / BackupPage"
-Cohesion: 0.19
-Nodes (3): DriveBackupInfo, GoogleDriveSyncHelper, BackupPage()
-
-### Community 71 - "LockScreenHelper / SendTrampolineActivity.kt"
+### Community 58 - "ChatActivity.kt / LockScreenHelper.kt"
 Cohesion: 0.14
-Nodes (3): LockScreenHelper, KeyguardDismissCallback, SendTrampolineActivity
+Nodes (4): ServiceKeepAliveHelper, ChatBubble(), ChatScreen(), UriImagePreview()
 
-### Community 72 - "GlassesScanner / GlassesScanner.kt"
+### Community 59 - "SmartTranslateHudHandler.kt / TranslationSession"
+Cohesion: 0.12
+Nodes (3): TranslationListener, TranslationSession, SmartTranslateHudHandler
+
+### Community 61 - "ChatEngineService.kt / ChatEngineService"
+Cohesion: 0.13
+Nodes (3): ChatMessage, ChatEngineBinder, ChatEngineService
+
+### Community 64 - "NotificationAppsViewModel.kt / NotificationAppsVie"
 Cohesion: 0.14
-Nodes (3): Callback, GlassesScanner, ScanCallback
+Nodes (5): AppListRules, AppRow, NotificationAppsUiState, NotificationAppsViewModel, AppListRulesTest
 
-### Community 73 - "RecordingActionExecutor / PhysicalActionButtonCo"
+### Community 65 - "RecordingActionExecutor / PhysicalActionButtonConf"
 Cohesion: 0.10
 Nodes (3): PhysicalActionButtonConflictTest, Delegate, RecordingActionExecutor
 
-### Community 77 - ".execute / SkillRegistry"
-Cohesion: 0.12
-Nodes (5): AgenticExecutionResult, AgenticToolExecutor, ExecutedToolAction, MyApp, SkillRegistry
+### Community 66 - "NotesActivity.kt / HomeActivity.kt"
+Cohesion: 0.14
+Nodes (6): HomeActivity, EditNoteDialog(), EditReminderDialog(), NoteCard(), NotesScreen(), ReminderCard()
 
-### Community 79 - ".obtain / .recycle"
-Cohesion: 0.21
-Nodes (3): BufferPool, FrameReassembler, BufferPoolTest
+### Community 70 - "ToolCallingIntegrationTest.kt / Skill"
+Cohesion: 0.14
+Nodes (5): Skill, SkillParameter, SkillParser, SkillToolConverter, ToolCallingIntegrationTest
 
-### Community 80 - "MediaPlaybackHelper / Context"
-Cohesion: 0.23
-Nodes (3): MediaPlaybackHelper, NowPlayingInfo, ResolvedApp
+### Community 71 - "Geo.kt / RelaySupervisor.kt"
+Cohesion: 0.10
+Nodes (6): VadSensitivityTest, Plan: Eliminate RFCOMM Ping-Pong Battery Drain, sppServerSuspended, Plan: Fix Relay Battery Drain and Latency, AiConversation, SPP server control
 
-### Community 81 - ".play / AudioPlayerManager"
+### Community 73 - "HeadphoneSettingsViewModel / HeadphoneSettingsView"
+Cohesion: 0.14
+Nodes (4): CommonDeviceActions, DeviceActionItem, HeadphoneSettingsViewModel, HeadphoneUiState
+
+### Community 74 - ".play() / AudioPlayerManager"
 Cohesion: 0.17
 Nodes (3): AudioPlayerManager, Runnable, Listener
 
-### Community 82 - "RoutineAction / ScheduleRoutineHandler.kt"
-Cohesion: 0.13
-Nodes (13): RoutineAction, AGENDA, BIRTHDAYS, EMAILS, REMINDERS, TASKS, TRM, WEATHER (+5 more)
+### Community 75 - "ActivityLogActivity.kt / .onCreate()"
+Cohesion: 0.15
+Nodes (6): ActivityLogActivity, formatEntryTime(), LogList(), sourceLabel(), Plan: Fix Edge-to-Edge Insets in Notes and Activity Log, EdgeToEdgeHelper
 
-### Community 83 - "NotificationFilterTest / NotificationFilter"
-Cohesion: 0.14
-Nodes (3): Clock, NotificationFilter, NotificationFilterTest
-
-### Community 85 - "TouchGestureManager.kt / InboundRouter.kt"
-Cohesion: 0.12
-Nodes (16): Plan: Launch Gemini Live via Phone Assistant, AutoSendAccessibilityService, LAUNCH_GEMINI_LIVE action, LAUNCH_PHONE_ASSISTANT action, Plan: Restore Gemini Live and Voice Auto-Click, AutoSendAccessibilityService, findAndClickGeminiLiveButton, findAndClickGeminiMicButton (+8 more)
-
-### Community 86 - "TextToSpeechHelper / .speak"
+### Community 76 - "TextToSpeechHelper / .speak()"
 Cohesion: 0.15
 Nodes (3): PendingUtterance, TextToSpeechHelper, DeviceNotificationTester
 
-### Community 88 - "MeetingAudioRecorder / .startRecording"
-Cohesion: 0.16
-Nodes (3): Listener, MeetingAudioRecorder, Runnable
+### Community 77 - "VoiceRecordingRepository / LocalDatabase"
+Cohesion: 0.13
+Nodes (3): LocalDatabase, VoiceRecording, VoiceRecordingRepository
 
-### Community 90 - "TrackpadView.kt / TrackpadView"
-Cohesion: 0.14
-Nodes (3): Listener, TrackpadView, SimpleOnGestureListener
+### Community 79 - "ClaudeAndOpenAiToolCallingTest.kt / AiHttpClient"
+Cohesion: 0.11
+Nodes (3): ClaudeAndOpenAiToolCallingTest, AiHttpClient, AiClient
 
-### Community 93 - "GestureAction / .isAppAction"
+### Community 81 - "RoutineScheduler.kt / .schedule()"
+Cohesion: 0.18
+Nodes (4): ExactAlarms, BootReceiver, RoutineReceiver, RoutineScheduler
+
+### Community 83 - "TtsPlayer.kt / TtsPlayer"
+Cohesion: 0.15
+Nodes (3): Callback, TtsPlayer, UtteranceProgressListener
+
+### Community 84 - "SmallModelTaskPipeline / .analyze()"
+Cohesion: 0.25
+Nodes (6): ActionItem, DiarizedTurn, MappedChunk, MicroTaskResult, PipelineConfig, SmallModelTaskPipeline
+
+### Community 85 - "GestureAction / .isAppAction()"
 Cohesion: 0.11
 Nodes (16): GestureAction, HUD_DASHBOARD, LAUNCH_APP, LAUNCH_GEMINI, LAUNCH_GEMINI_LIVE, LAUNCH_LOCAL_AI, LAUNCH_PHONE_ASSISTANT, MEDIA_NEXT (+8 more)
 
-### Community 94 - "MindMapController / MindMapController.kt"
+### Community 87 - "FrameReassembler / .encodeFrame()"
+Cohesion: 0.20
+Nodes (3): FrameReassembler, RfcommFraming, BtTransportTest
+
+### Community 88 - "Test / PanelRulesTest"
 Cohesion: 0.16
-Nodes (3): MindMapVisualizerHelper, Node, MindMapController
+Nodes (6): Auto, Invalid, MacInput, PanelRules, Valid, PanelRulesTest
 
-### Community 96 - "AppLayerTest / TestDelegate"
-Cohesion: 0.13
-Nodes (3): AppLayerTest, Sender, TestDelegate
-
-### Community 97 - "AiConversationSttTest.kt / SttProvider"
-Cohesion: 0.13
-Nodes (7): SttProvider, ANDROID, GROQ, LOCAL, WHISPER_CPP, sttLabel(), AiConversationSttTest
-
-### Community 99 - "NavSession / .stop"
-Cohesion: 0.16
-Nodes (3): NavSession, Listener, Sender
-
-### Community 102 - "assertequals / ConnectionManagerTest.kt"
+### Community 90 - "TouchGestureManager.kt / InboundRouter.kt"
 Cohesion: 0.14
-Nodes (3): AgenticModuleIntegrationTest, WavAudioEncoderTest, ConnectionStateTest
+Nodes (14): Plan: Launch Gemini Live via Phone Assistant, AutoSendAccessibilityService, LAUNCH_GEMINI_LIVE action, LAUNCH_PHONE_ASSISTANT action, Plan: Restore Gemini Live and Voice Auto-Click, AutoSendAccessibilityService, findAndClickGeminiLiveButton, findAndClickGeminiMicButton (+6 more)
 
-### Community 103 - "MyvuVoiceInteractionService.kt / .onHandleAssist"
+### Community 92 - "BackupViewModel.kt / BackupViewModel"
+Cohesion: 0.20
+Nodes (6): BackupCreated, BackupEvent, BackupUiState, BackupViewModel, Failed, Restored
+
+### Community 96 - "CreateReminderHandler.kt / .parseDetailed()"
+Cohesion: 0.16
+Nodes (4): ParsedTime, ReminderTimeParser, CreateReminderHandler, ReminderTimeParserTest
+
+### Community 97 - "SmartAgendaPlannerHandler / .execute()"
+Cohesion: 0.20
+Nodes (4): CalendarEvt, FreeSlot, SmartAgendaPlannerHandler, SmartAgendaPlannerHandlerTest
+
+### Community 100 - "MyvuVoiceInteractionService.kt / .onHandleAssist()"
 Cohesion: 0.17
 Nodes (4): MyvuRecognitionService, MyvuVoiceInteractionService, MyvuVoiceInteractionSession, MyvuVoiceInteractionSessionService
 
-### Community 107 - "BackupViewModel / .createBackup"
-Cohesion: 0.19
-Nodes (6): BackupCreated, BackupEvent, BackupUiState, BackupViewModel, Failed, Restored
-
-### Community 109 - ".classifyDevice / BluetoothDeviceManagerTest"
+### Community 101 - "TextChunker / normalizer"
 Cohesion: 0.16
-Nodes (5): BluetoothDeviceType, GENERIC, HEADPHONES, SMART_GLASSES, BluetoothDeviceManagerTest
+Nodes (3): TextChunker, TranscriptMerger, TextChunkerAndMergerTest
 
-### Community 111 - "asserttrue / assertfalse"
-Cohesion: 0.16
-Nodes (3): SystemPromptTest, AiProtocolTest, SettingsLogicTest
+### Community 102 - "AiConversationSttTest.kt / AiConversationSttTest"
+Cohesion: 0.14
+Nodes (6): SttProvider, ANDROID, GROQ, LOCAL, WHISPER_CPP, AiConversationSttTest
 
-### Community 114 - "Source / AiResponse"
+### Community 104 - "ContactHelperTest / Test"
+Cohesion: 0.17
+Nodes (4): ContactHelperTest, Plan: Prioritized Sequential Contact Search and Semantic Fallback, findBestContactMatch, SEMANTIC_ALIASES
+
+### Community 105 - "Osrm / .route()"
+Cohesion: 0.20
+Nodes (3): Geo, IcMap, Osrm
+
+### Community 107 - ".compose() / RoutineRunner"
+Cohesion: 0.18
+Nodes (9): RoutineRunner, RoutineAction, AGENDA, BIRTHDAYS, EMAILS, REMINDERS, TASKS, TRM (+1 more)
+
+### Community 108 - "ScheduledRoutine / ScheduledRoutine.kt"
+Cohesion: 0.22
+Nodes (6): RoutineChannel, HUD, NOTIFICATION, VOICE, RoutineStore, ScheduledRoutine
+
+### Community 109 - "Source / AiResponse"
 Cohesion: 0.12
 Nodes (13): AiResponse, Source, AI, CALCULATION, CURRENCY, ERROR, NAVIGATION, PHONE_ACTION (+5 more)
 
-### Community 116 - "TranslationSession / HudMessageQueue"
-Cohesion: 0.14
-Nodes (3): TranslationListener, TranslationSession, HudMessageQueue
+### Community 110 - "ConversationMemory / .add()"
+Cohesion: 0.22
+Nodes (3): ConversationMemory, Turn, ConversationMemoryTest
 
-### Community 121 - "BleTransportTest.kt / BleTransportTest"
+### Community 111 - "MeetingAiProcessor / MeetingAiProcessor.kt"
+Cohesion: 0.22
+Nodes (3): CompletionCallback, MeetingAiProcessor, ProgressCallback
+
+### Community 117 - "ContactHelper / .calculateScore()"
+Cohesion: 0.25
+Nodes (3): ContactHelper, ContactMatch, ParsedMessageAction
+
+### Community 119 - "Route / RouteTracker"
 Cohesion: 0.15
-Nodes (3): BleParsedPacket, Uuids, BleTransportTest
+Nodes (6): Route, Step, Vertex, RouteCache, RouteTracker, State
 
-### Community 123 - "Plan Complete Touchpad Gestures Customization / "
+### Community 121 - "SkillRegistry.kt / .initialize()"
+Cohesion: 0.17
+Nodes (3): CreateNoteHandler, HudNavigationHandler, SendSmsHandler
+
+### Community 122 - "Plan Complete Touchpad Gestures Customization / In"
 Cohesion: 0.17
 Nodes (19): Plan VoIP Calls and Health Integration, Plan WhatsApp Autosend and Contact Delimiter Fix, PhoneActionExecutor, Plan Auto Lock Phone After Gemini, AutoSendAccessibilityService, Plan Autosend Accessibility Watchdog, ConnectionManager, Plan Battery and Resource Optimization (+11 more)
 
-### Community 126 - "AiSettingsScreen / .actionPolicy"
-Cohesion: 0.12
-Nodes (6): Persona, AURA, COACH, CONCISE, TRANSLATOR, AiSettingsScreen()
-
-### Community 130 - "[SKILL: id {json}] invocation format / Send What"
+### Community 130 - "[SKILL: id {json}] invocation format / Send WhatsA"
 Cohesion: 0.14
 Nodes (18): Currency Convert Skill, Currency Rate Query Skill, DuckDuckGo Search Skill, Gemini Live Assistant Skill (voice, glasses, HUD), Google Search Skill, HUD AR Navigation Skill, Meizu MYVU AR HUD display, News Search Skill (+10 more)
 
-### Community 133 - ".decode / Hex"
+### Community 133 - ".decode() / Hex"
 Cohesion: 0.21
 Nodes (4): Hex, hexToByteArray(), toHexString(), HexTest
 
-### Community 134 - "SpeechNormalizerTest / SpeechNormalizer"
-Cohesion: 0.23
-Nodes (3): Currency, SpeechNormalizer, SpeechNormalizerTest
+### Community 137 - "BleHeartbeat / HandlerScheduler"
+Cohesion: 0.18
+Nodes (4): BleHeartbeat, HandlerScheduler, Scheduler, TimeProvider
 
-### Community 138 - "[SKILL: id {json}] invocation format / Notificac"
+### Community 141 - "Plan: UI Compose & AI Micro-Tasks Unification / bu"
+Cohesion: 0.14
+Nodes (11): build.sh script, MyvuComponents & SettingsComponents, MyvuTheme, SettingsActivity, Claude/OpenAI Tool Calling, ConversationMemory, Persona & ContextualHudEngine, Incremental Compose Migration, SDK 36, R8 & build.sh, Plan: UI Compose & AI Micro-Tasks Unification, Phase 1: Unified Compose Design System (+3 more)
+
+### Community 142 - "ConnectionManager / MyvuService (Foreground Servic"
+Cohesion: 0.12
+Nodes (16): AudioProfiles (HFP/A2DP), BleHeartbeat, BleTransport (GATT), BtTransport (RFCOMM SPP), ConnectionManager, ContextualHudEngine & ContextualHudWorker, GattQueue, GlassesScanner (+8 more)
+
+### Community 144 - "[SKILL: id {json}] invocation format / Notificacio"
 Cohesion: 0.15
 Nodes (16): Send Telegram, [SKILL: id {json}] invocation format, Send WhatsApp, Escáner OCR de Texto, Traductor en Pantalla HUD, Resumen de Correos Pendientes, Notificaciones Pendientes, Resumen de Telegram Pendientes (+8 more)
 
-### Community 141 - "ContactHelper / .findBestContactMatch"
-Cohesion: 0.28
-Nodes (3): ContactHelper, ContactMatch, ParsedMessageAction
+### Community 146 - ".processAndExecute() / SensitiveActionGate.kt"
+Cohesion: 0.14
+Nodes (5): Decision, ALLOW, CONFIRM, DENY, SkillExecutor
 
-### Community 144 - ".schedule / BroadcastReceiver"
-Cohesion: 0.23
-Nodes (4): BootReceiver, RoutineReceiver, RoutineScheduler, BroadcastReceiver
+### Community 147 - "userMessage() / AppError"
+Cohesion: 0.20
+Nodes (8): AppError, Device, Network, Permission, Timeout, Unknown, userMessage(), AiVoiceRecorderHandler
 
-### Community 152 - "ConnectionManager & RelaySupervisor (15s SPP Coo"
-Cohesion: 0.16
-Nodes (11): AudioProfiles Classic HFP/A2DP & Dual MAC Resolution, BluetoothDeviceManager & BluetoothDeviceEntity (Clean Switch & Battery), Transport Layer (BtTransport RFCOMM SPP & BleTransport GATT), ConnectionManager & RelaySupervisor (15s SPP Cooldown, On-Demand RFCOMM), GlassesEventHandler (Sole Owner of Glasses Input Policy), InboundRouter (Gesture Batching, TTS Engine IPC, Battery Telemetry), MirrorNotificationListener & DeviceNotificationMode, MyvuService Foreground Service (+3 more)
+### Community 151 - "BlePairing.kt / StarryCrypto"
+Cohesion: 0.19
+Nodes (3): StarryCrypto, LinkCommands, LinkMessage
 
-### Community 153 - "2026-09-11-fix-connection-loop-and-total-disconn"
+### Community 161 - "AgentViewModel.kt / AgentViewModel"
+Cohesion: 0.19
+Nodes (6): ActionPolicy, ALLOW_ALL, CONFIRM_SENSITIVE, DENY_ALL, AgentUiState, AgentViewModel
+
+### Community 165 - "MediaPlaybackHelper.kt / PlaybackAction"
+Cohesion: 0.13
+Nodes (7): NowPlayingInfo, PlaybackAction, NEXT, PAUSE, PLAY, PREVIOUS, STOP
+
+### Community 170 - ".items() / PermissionCheck"
+Cohesion: 0.21
+Nodes (12): BatteryExemption, PermissionAction, PermissionCatalog, PermissionCheck, ACCESSIBILITY, BATTERY, EXACT_ALARMS, NOTIFICATION_LISTENER (+4 more)
+
+### Community 172 - "2026-09-11-fix-connection-loop-and-total-disconnec"
 Cohesion: 0.20
 Nodes (12): 2026-09-10-glasses-battery-drain-and-active-listening-fix, AiProtocol.assistantConfig, Prefs.continuousDialogueEnabled, 2026-09-11-device-notification-handling-mode-plan, AppDatabase version bump, BluetoothDeviceEntity, DeviceNotificationMode enum (BOTH/VISUAL_ONLY/AUDIO_ONLY/NONE), 2026-09-11-disable-active-listening-by-default-plan (+4 more)
 
-### Community 168 - "Technical Architecture Specification / AiRespons"
-Cohesion: 0.15
-Nodes (9): BackupManager v2 (BackupArchive, PreferencesCodec, Room ATTACH Restore), Compose UI & Android 15/16 Modernization (MyvuTheme, EdgeToEdgeHelper), ContextualHudEngine & ContextualHudWorker (Proactive HUD), AiResponseDelivery, HudSummary & HudAnswerPager, LogBus & CrashReporter (Ring Buffer, Secret/MAC Redaction), Technical Architecture Specification, Claude/OpenAI Tool Calling, ConversationMemory, Persona & ContextualHudEngine, Incremental Compose Migration, SDK 36, R8 & build.sh (+1 more)
+### Community 173 - "Plan: Universal Bluetooth Agent Platform / Plan: V"
+Cohesion: 0.16
+Nodes (14): Plan: Universal Bluetooth Agent Platform, BluetoothDeviceDao, BluetoothDeviceManager, HeadphoneGestureManager, HeadphoneSettingsActivity, TextToSpeechHelper, Plan: Validate Other Devices Settings and Battery Drain, MyvuService (+6 more)
 
-### Community 169 - "ConnectionManager / BluetoothDeviceManager"
-Cohesion: 0.25
-Nodes (13): AppDatabase (Room v6), AudioProfiles, BackupManager v2, BleTransport & BleHeartbeat, BluetoothDeviceManager, ConnectionManager, HeadphoneGestureManager, InitBurst (+5 more)
+### Community 177 - "ByteArrayOutputStream / ByteArrayInputStream"
+Cohesion: 0.21
+Nodes (4): WavAudioEncoder, ResourceSafetyTest, ByteArrayOutputStream, ByteArrayInputStream
 
-### Community 170 - ".parse / GeminiActionValidatorTest"
+### Community 180 - "DocumentExtractor.kt / AttachmentType"
+Cohesion: 0.14
+Nodes (7): AttachmentType, EXCEL, IMAGE, OTHER, PDF, TEXT, WORD
+
+### Community 186 - "asserttrue / AgenticModuleIntegrationTest.kt"
+Cohesion: 0.19
+Nodes (3): AgenticModuleIntegrationTest, SystemPromptTest, WavAudioEncoderTest
+
+### Community 188 - "AgenticToolExecutor (ReAct Loop) / AiConversation"
+Cohesion: 0.14
+Nodes (11): AgenticToolExecutor (ReAct Loop), AI Clients (OpenAiClient, ClaudeClient, GeminiClient, LocalAiClient), AiConversation, AiHttpClient (Strict Fail-Closed TLS), AudioChunker & TranscriptMerger, HudAnswerPager & HudSummary, SensitiveActionGate & ActionPolicy, SkillManager & SkillToolConverter (+3 more)
+
+### Community 189 - ".parse() / GeminiActionValidatorTest"
 Cohesion: 0.27
 Nodes (4): GeminiAction, GeminiParsedResponse, GeminiActionValidator, GeminiActionValidatorTest
 
-### Community 171 - "ToolDefinition / ChatMessage"
-Cohesion: 0.23
-Nodes (4): ChatCompletionResult, ChatMessage, ToolCall, ToolDefinition
+### Community 190 - ".load() / InitBurstTest.kt"
+Cohesion: 0.18
+Nodes (3): Entry, InitBurst, InitBurstTest
 
-### Community 174 - "ToolCallingIntegrationTest.kt / Skill"
+### Community 196 - "AgenticToolExecutor.kt / AgenticToolExecutor"
 Cohesion: 0.29
-Nodes (4): Skill, SkillParameter, SkillParser, ToolCallingIntegrationTest
+Nodes (3): AgenticExecutionResult, AgenticToolExecutor, ExecutedToolAction
 
-### Community 177 - "BackupDialog / Restored"
-Cohesion: 0.15
-Nodes (12): BackupDialog, ConnectMenu, Created, Credentials, NeedClientId, None, Restored, RestoreFromDriveConfirm (+4 more)
-
-### Community 179 - "TouchGestureManager / PhoneActionExecutor"
-Cohesion: 0.22
-Nodes (11): AutoSendAccessibilityService, ContactHelper, GlassGesture, InboundRouter, MediaPlaybackHelper, PhoneActionExecutor, SendTrampolineActivity, TouchGestureManager (+3 more)
-
-### Community 180 - "2026-09-10-gemini-double-tap-and-gemini-live-pla"
-Cohesion: 0.23
-Nodes (13): 2026-09-10-gemini-double-tap-and-gemini-live-plan, Double tap window 700ms, GestureAction LAUNCH_GEMINI_LIVE, AutoSendAccessibilityService.triggerGeminiLiveAutoStart, 2026-09-10-restore-physical-button-and-temple-touch-gemini-plan, key_event_sender telemetry (1 button, 2 temple touchpad), Physical button STT to configured model flow, Temple touch gestures mapped to Gemini (+5 more)
-
-### Community 181 - "2026-09-11-device-specific-configuration-interfa"
-Cohesion: 0.26
-Nodes (11): 2026-09-11-device-specific-configuration-interfaces-plan, CommonDeviceActions unified action catalog, GenericDeviceSettingsActivity, GlassesSettingsActivity, HeadphoneSettingsActivity, 2026-09-11-fix-reading-and-saving-glasses-settings-plan, CommonDeviceActions.getIndexForAction, BluetoothDeviceManager.updateGlassesGestures (+3 more)
-
-### Community 182 - "Plan: Universal Bluetooth Agent Platform / Plan:"
-Cohesion: 0.19
-Nodes (12): Plan: Universal Bluetooth Agent Platform, BluetoothDeviceDao, BluetoothDeviceManager, HeadphoneGestureManager, HeadphoneSettingsActivity, TextToSpeechHelper, Plan: Device Connection Pairing Primary Clean Switch, BluetoothDeviceEntity (+4 more)
-
-### Community 184 - "GlassGesture / .fromCode"
+### Community 198 - "GlassGesture / .fromCode()"
 Cohesion: 0.18
 Nodes (9): GlassGesture, ACTION_BUTTON, DOUBLE_TAP, LONG_PRESS, SWIPE_BACKWARD, SWIPE_FORWARD, TAP, TRIPLE_TAP (+1 more)
 
-### Community 185 - "Weather / .build"
+### Community 199 - "Weather / .build()"
 Cohesion: 0.29
 Nodes (3): Day, Reading, Weather
 
-### Community 188 - "DeviceNotificationMode / .testDeviceNotification"
-Cohesion: 0.20
-Nodes (5): DeviceNotificationMode, AUDIO_ONLY, BOTH, NONE, VISUAL_ONLY
+### Community 203 - "ContextualHudWorker / ContextualHudEngine"
+Cohesion: 0.27
+Nodes (4): ContextualHudEngine, HudCard, HudContext, ContextualHudWorker
 
-### Community 192 - "Plan Migracion Gemini LiteLLM Tool Calling / Pla"
+### Community 205 - "BackupDialog / RestoreFromFileConfirm"
+Cohesion: 0.17
+Nodes (11): BackupDialog, ConnectMenu, Created, Credentials, NeedClientId, None, RestoreFromDriveConfirm, RestoreFromFileConfirm (+3 more)
+
+### Community 207 - "BluetoothDeviceManager / InboundRouter"
+Cohesion: 0.17
+Nodes (7): AppDatabase (Room), BackupManager v2 & BackupArchive, BluetoothDeviceManager, GlassesEventHandler, InboundRouter, TotalDisconnectHelper, GlassesEventHandler.Delegate Refactor & GlassesEventHandlerPolicyTest
+
+### Community 208 - "Plan Migracion Gemini LiteLLM Tool Calling / Plan "
 Cohesion: 0.20
 Nodes (12): Plan Migracion Gemini LiteLLM Tool Calling, AgenticToolExecutor, LocalAiClient, SkillToolConverter, Plan Polish Weather RFCOMM Grammar, MirrorNotificationListener, OpenMeteo geocoding cache, Plan Skills and Tools Enhancement (+4 more)
 
-### Community 193 - "2026-09-11-gemini-live-and-touchpad-enhancements"
+### Community 209 - "2026-09-11-gemini-live-and-touchpad-enhancements-p"
 Cohesion: 0.27
 Nodes (8): 2026-09-10-gemini-audio-routing-and-relay-speedup, RelaySupervisor faster reconnect, Prefs.isGeminiForceScoEnabled, 2026-09-10-gemini-audio-sco-battery-resource-optimization-plan, Gemini audio SCO lifecycle (4.5s release window), 2026-09-11-gemini-live-and-touchpad-enhancements-plan, Keep SCO mic active for Gemini Live, Touchpad gesture detection fixes
 
-### Community 194 - ".candidates / AndroidSpeechLanguagePolicyTest.kt"
+### Community 210 - ".candidates() / AndroidSpeechLanguagePolicyTest.kt"
 Cohesion: 0.27
 Nodes (3): AndroidSpeechErrorPolicy, AndroidSpeechLanguagePolicy, AndroidSpeechLanguagePolicyTest
 
-### Community 195 - "Prefs.kt / Plan: Screen Relock Timeout"
-Cohesion: 0.20
-Nodes (7): Plan: Migrate Glasses Settings and Fix Brightness, GlassesSettingsActivity, Prefs, SettingsActivity, Plan: Screen Relock Timeout, LockScreenHelper, TouchGestureManager
-
-### Community 196 - "Route / RouteTracker"
-Cohesion: 0.25
-Nodes (5): Route, Step, Vertex, RouteTracker, State
-
-### Community 203 - "AiConversation / SensitiveActionGate"
-Cohesion: 0.24
-Nodes (10): AgenticToolExecutor, AiConversation, AndroidSpeechRecognizer, GeminiClient, GlassesEventHandler, HudSummary & HudAnswerPager, LocalAiClient, SearchIndex (FTS4) (+2 more)
-
-### Community 204 - "MirrorNotificationListener / VoiceActionRouter"
-Cohesion: 0.27
-Nodes (11): DailyBriefingService, ExternalInfoService, HealthService, MirrorNotificationListener, RecentSpeech, RoutineManager & Scheduled Routines, SpatialMemoryManager, SpeechAudioSession (+3 more)
-
-### Community 205 - "Meizu MYVU AR Glasses Client Overview / Master P"
-Cohesion: 0.20
-Nodes (9): CodeGraph Mandatory Search and Sync, Master Protocol (Caveman + CodeGraph + Superpowers), RTK Terminal Output Compression Filter, Superpowers Planning Workflow, Graphify Dependency Graph Output (graphify-out/), Meizu MYVU AR Glasses Client Overview, Client Skills and Workflows Directory (skills/), Skill: run-workflow (Dynamic Python Agent Orchestration) (+1 more)
-
-### Community 207 - "HomeActivity Compose Launcher (Hoy, Biblioteca, "
-Cohesion: 0.27
-Nodes (9): Skill: rag-history-search (Local History Semantic Search), Skill: schedule-routine (Recurring Routine Scheduler), AiConversation & AgenticToolExecutor (ReAct Loop, Adaptive VAD, Memory), HomeActivity Compose Launcher (Hoy, Biblioteca, Agente, Ajustes), Routines Subsystem (RoutineStore, RoutineRunner, RoutineScheduler), SearchIndex FTS4 (myvu_search.db), Skills Engine (SkillManager, SkillToolConverter, BaseSkillHandler), SpeechNormalizer (es-CO) & NotificationDigest (+1 more)
-
-### Community 210 - ".execute / HttpRetry"
-Cohesion: 0.33
+### Community 211 - ".execute() / HttpRetry"
+Cohesion: 0.29
 Nodes (3): HttpRetry, Request, StatusException
 
-### Community 213 - "Config / HeadphoneBargeInTest.kt"
+### Community 213 - "DeviceNotificationMode / .fromId()"
+Cohesion: 0.20
+Nodes (5): DeviceNotificationMode, AUDIO_ONLY, BOTH, NONE, VISUAL_ONLY
+
+### Community 215 - "LogEntry / .build()"
+Cohesion: 0.22
+Nodes (4): countsByLevel(), countsByPreset(), countsBySource(), LogExport
+
+### Community 219 - "MockScheduler / BleHeartbeatTest.kt"
+Cohesion: 0.35
+Nodes (3): BleHeartbeatTest, MockScheduler, MockTimeProvider
+
+### Community 220 - "TouchGestureManager / MirrorNotificationListener"
+Cohesion: 0.18
+Nodes (7): AutoSendAccessibilityService, DeviceNotificationMode, LockScreenHelper, MediaPlaybackHelper, MirrorNotificationListener, SpatialMemoryManager, TouchGestureManager
+
+### Community 224 - "Config / HeadphoneBargeInTest.kt"
 Cohesion: 0.31
 Nodes (3): Config, FakeSpeech, HeadphoneBargeInTest
 
-### Community 214 - ".testCrashReporterInterception / CrashReporterTe"
+### Community 229 - "ConnectionManager / BleTransport"
 Cohesion: 0.24
-Nodes (3): Listener, CrashReporterTest, ContextWrapper
+Nodes (9): AudioProfiles, BleHeartbeat, BleTransport, ConnectionManager, ContextualHudEngine and ContextualHudWorker, Flyme XR BLE/RFCOMM Dual-Channel Protocol, GattQueue, PassiveBleScanReceiver (+1 more)
 
-### Community 219 - "Android Kotlin Client Documentation / APK Build "
-Cohesion: 0.20
-Nodes (8): Gradle 9.9.2 Wrapper (assembleDebug, assembleRelease, test), APK Build and Deployment Instructions, JKS Signing Keystore and keystore.properties, Android Kotlin Client Documentation, ContactHelper Prioritized Sequential Search & Semantic Fallback, iOS Cupertino Pro Native & Compose Material 3 Design, Dual Bluetooth Link (RFCOMM SPP + BLE GATT), Modular Skills Engine (30 Built-in Skills)
+### Community 230 - "build-apk.sh / build-apk.sh script"
+Cohesion: 0.40
+Nodes (9): ANDROID_HOME, collect(), die(), find_jdk(), find_sdk(), find_zipalign(), java_major(), log() (+1 more)
 
-### Community 226 - "Traductor en Vivo iOS screen mockup / Bidirectio"
+### Community 233 - "ConnectionState / ConnectionState.kt"
+Cohesion: 0.22
+Nodes (8): ConnectionState, BONDING, CONNECTING, FAILED, IDLE, PAIRING, READY, SESSION
+
+### Community 236 - "LogPreset / .setPreset()"
+Cohesion: 0.22
+Nodes (8): LogPreset, AI, ALL, BLUETOOTH, ERRORS, GLASSES, PHONE, WARNINGS
+
+### Community 237 - "LogSourceFilter / .setSourceFilter()"
+Cohesion: 0.22
+Nodes (6): LogSourceFilter, AI, ALL, BLUETOOTH, GLASSES, SYSTEM
+
+### Community 240 - "Traductor en Vivo iOS screen mockup / Bidirectiona"
 Cohesion: 0.31
 Nodes (9): Traductor en Vivo iOS screen mockup, Floating action bar (Guardar, AUTO mic, Pausar), Headphone audio channel toggle (low-latency translation), Bottom navigation (Hub, Dispositivos, AR Studio, Traducir, Notas), Bidirectional conversation transcript cards (Interlocutor / Tu), HUD subtitles on AR glasses toggle, Language pair selector (Spanish to Japanese) with swap, Contextual quick reply suggestions (+1 more)
 
-### Community 227 - "TouchGestureManager (Physical Button Isolation &"
-Cohesion: 0.22
-Nodes (4): AutoSendAccessibilityService & Persistence Watchdog, SensitiveActionGate & ActionPolicy (Indirect Prompt Injection Guard), TouchGestureManager (Physical Button Isolation & Multi-Tap Synthesis), SensitiveActionGate Contract (60s TTL, Full-Phrase User Resolve)
+### Community 241 - "2026-09-11-device-specific-configuration-interface"
+Cohesion: 0.39
+Nodes (8): 2026-09-11-device-specific-configuration-interfaces-plan, CommonDeviceActions unified action catalog, GenericDeviceSettingsActivity, GlassesSettingsActivity, HeadphoneSettingsActivity, 2026-09-11-fix-reading-and-saving-glasses-settings-plan, CommonDeviceActions.getIndexForAction, BluetoothDeviceManager.updateGlassesGestures
 
-### Community 228 - "PROJECT_MEMORY.md (Meizu Myvu Client Living Memo"
+### Community 243 - "Persona / .fromId()"
 Cohesion: 0.25
-Nodes (8): docs/ANDROID_SETUP_GUIDE.md, docs/ARCHITECTURE.md, BUILD_INSTRUCTIONS.md, PROJECT_MEMORY.md (Meizu Myvu Client Living Memory), LogBus, README.md, docs/superpowers/plans/, Toolchain & SecOps Baseline
+Nodes (5): Persona, AURA, COACH, CONCISE, TRANSLATOR
 
-### Community 229 - "build-apk.sh / build-apk.sh script"
-Cohesion: 0.44
-Nodes (8): ANDROID_HOME, collect(), die(), find_jdk(), find_sdk(), java_major(), log(), build-apk.sh script
-
-### Community 238 - "ConnectionState / BONDING"
+### Community 251 - "LogLevelFilter / .setLevelFilter()"
 Cohesion: 0.25
-Nodes (8): ConnectionState, BONDING, CONNECTING, FAILED, IDLE, PAIRING, READY, SESSION
+Nodes (6): LogLevelFilter, ALL, DEBUG, ERROR, INFO, WARN
 
-### Community 244 - "SettingsRoute / SettingsRoute.kt"
+### Community 252 - "SettingsRoute / SettingsRoute.kt"
 Cohesion: 0.25
 Nodes (7): SettingsRoute, APPEARANCE, ASSISTANT, BACKUP, NOTIFICATIONS, SERVICES, VOICE
 
-### Community 247 - "Companion Hub main screen (AI assistant, iOS moc"
+### Community 259 - "Companion Hub main screen (AI assistant, iOS mocku"
 Cohesion: 0.36
 Nodes (8): Companion Hub main screen (AI assistant, iOS mockup), AR Glasses card (84% battery, HUD active, 60 fps MicroOLED), Bottom tab navigation (Hub, Dispositivos, AR Studio, Traducir, Notas), Companion AI chat panel, Connected devices horizontal carousel (3 synced), Earbuds card (noise cancellation ON), Quick action chips (Teleprompter, Traducir, Grabar Nota), Speaker mode command (sync notes to AR HUD, isolate noise in earbuds)
 
-### Community 248 - "2026-09-11-fix-ui-alignment-and-light-mode-plan "
+### Community 260 - "2026-09-11-fix-ui-alignment-and-light-mode-plan / "
 Cohesion: 0.39
 Nodes (7): 2026-09-11-fix-ui-alignment-and-light-mode-plan, cupertinoTabBar, EdgeToEdgeHelper insets, 2026-09-11-ios-cupertino-redesign-and-theme-migration-plan, iOS Cupertino Pro Native design, ic_launcher_hub icon, Semantic color system light/dark
 
-### Community 249 - "Plan: Unified Activity Log System / Plan: Fix Ed"
-Cohesion: 0.25
-Nodes (8): Plan: Fix Edge-to-Edge Insets in Notes and Activity Log, EdgeToEdgeHelper, Plan: UI Alignment Apple Design and Log Improvements, ActivityLogActivity, Apple iOS HIG design, Plan: Unified Activity Log System, ActivityLogActivity, ConnectActivity
+### Community 261 - "HomeActivity (Compose Navigation) / 4-Tab AI Works"
+Cohesion: 0.33
+Nodes (6): Skill: schedule-routine (Recurring Routine Scheduler), HomeActivity (Compose Navigation), Routines Subsystem (RoutineRunner & RoutineScheduler), SearchIndex (FTS4), SpeechNormalizer (es-CO) & NotificationDigest, 4-Tab AI Workspace, FTS4 Index, Scheduled Routines & Permission Center
 
-### Community 250 - "TtsProvider / TtsProvider.kt"
+### Community 262 - "TtsProvider / TtsProvider.kt"
 Cohesion: 0.29
 Nodes (3): TtsProvider, HTTP, SYSTEM
 
-### Community 263 - "Cupertino Pro Native (iOS HIG theme) / Companion"
+### Community 283 - "PairingPhase / ALMOST"
+Cohesion: 0.29
+Nodes (7): PairingPhase, ALMOST, FAILED, FOUND, IDLE, SEARCHING, SUCCESS
+
+### Community 284 - "Cupertino Pro Native (iOS HIG theme) / Companion H"
 Cohesion: 0.29
 Nodes (6): Companion Hub - Dispositivos screen, Cupertino Pro Native Design System, Companion Hub - Chat IA screen, Notas & Mapas screen, AR Studio & Teleprompter screen, Traduccion en Vivo screen
 
-### Community 264 - "AR Studio & Teleprompter screen (Companion Hub U"
+### Community 285 - "AR Studio & Teleprompter screen (Companion Hub UI "
 Cohesion: 0.43
 Nodes (7): AR Studio & Teleprompter screen (Companion Hub UI mockup), AI optimization: summarize into key bullets (-65% visual load), Bottom navigation (Hub, Devices, AR Studio, Translate, Notes), HUD parameters (eye position, font size, opacity, color), AR HUD script preview (right monocle, WPM 142, line 14/68), Session controls (Iniciar Proyeccion AR, Pausar, Reiniciar, timer), Smart speed control (Voz IA, Fijo 140 WPM, Pausa Gestual)
 
-### Community 265 - "AiResponseMode / AiResponseMode.kt"
+### Community 286 - "Phase 3: Micro-Task AI Pipeline & Proactive Agent "
+Cohesion: 0.33
+Nodes (7): ReminderTimeParser, SmallModelTaskPipeline, SmartAgendaPlannerHandler, TextChunker, TranslationSession, HttpTtsClient & TtsPlayer, Phase 3: Micro-Task AI Pipeline & Proactive Agent
+
+### Community 287 - "AgenticToolExecutor / AiHttpClient"
+Cohesion: 0.33
+Nodes (7): AgenticToolExecutor, AiHttpClient, ClaudeClient, GeminiClient, OpenAiClient, SkillManager and SkillRegistry, TranslationSession
+
+### Community 288 - "TouchGestureManager / PhoneActionExecutor"
+Cohesion: 0.29
+Nodes (6): AutoSendAccessibilityService, ContactHelper, LockScreenHelper, PhoneActionExecutor, SendTrampolineActivity, TouchGestureManager
+
+### Community 289 - "AiResponseMode / AiResponseMode.kt"
 Cohesion: 0.33
 Nodes (4): AiResponseMode, VISUAL_ONLY, VOICE_AND_VISUAL, VOICE_ONLY
 
-### Community 266 - "ConversationState / ConversationState.kt"
+### Community 291 - "ConversationState / ConversationState.kt"
 Cohesion: 0.33
 Nodes (5): ConversationState, IDLE, LISTENING, SPEAKING, THINKING
 
-### Community 267 - "PlaybackAction / NEXT"
-Cohesion: 0.33
-Nodes (6): PlaybackAction, NEXT, PAUSE, PLAY, PREVIOUS, STOP
-
-### Community 272 - "Centro de Dispositivos iOS screen (Companion Hub"
+### Community 295 - "Centro de Dispositivos iOS screen (Companion Hub) "
 Cohesion: 0.40
 Nodes (6): Centro de Dispositivos iOS screen (Companion Hub), Auriculares Sonic Pulse card (battery, ANC, EQ), Bottom navigation (Hub, Dispositivos, AR Studio, Traducir, Notas), Nearby devices list (Helix Ring, Spatial Wand) with Enlazar buttons, Gafas AR Vision Pro card (HUD brightness, display mode, contextual capture), Smartwatch BioSync card (heart rate, stress, sleep, haptics)
 
-### Community 273 - "2026-09-11-fix-gemini-google-app-hijack-plan / 2"
+### Community 296 - "ActivityLogActivity / Phase 2: Clutter Cleanup, Pr"
+Cohesion: 0.33
+Nodes (6): ActivityLogActivity, AppError & CrashReporter, ConnectActivity (GlassPanelContent), DevicesActivity (DevicesContent), LogBus, Phase 2: Clutter Cleanup, Pro Logs/Devices & XML->Compose Migration
+
+### Community 297 - "SpeechAudioSession & TextToSpeechHelper / Plan: Ba"
+Cohesion: 0.33
+Nodes (5): DailyBriefingService, HeadphoneGestureManager, SpeechAudioSession & TextToSpeechHelper, Universal DevicesActivity & ScannedDevice Discovery Model, SpeechAudioSession Refcounted Ducking & Volume Recovery Design
+
+### Community 298 - "AiConversation / VoiceActionRouter"
+Cohesion: 0.33
+Nodes (6): AiConversation, AudioOptimizer, DailyBriefingService, HudSummary and HudAnswerPager, RoutineManager and Routines, VoiceActionRouter
+
+### Community 299 - "TotalDisconnectHelper / MyvuService"
+Cohesion: 0.40
+Nodes (5): HeadphoneGestureManager, HealthService, MyvuService, ServiceWatchdogReceiver, TotalDisconnectHelper
+
+### Community 300 - "TextToSpeechHelper / MirrorNotificationListener"
+Cohesion: 0.33
+Nodes (6): MirrorNotificationListener, RecentSpeech, SpeechAudioSession, SpeechNormalizer, TextToSpeechHelper, TtsPlayer
+
+### Community 301 - "2026-09-10-gemini-double-tap-and-gemini-live-plan "
+Cohesion: 0.47
+Nodes (6): 2026-09-10-gemini-double-tap-and-gemini-live-plan, GestureAction LAUNCH_GEMINI_LIVE, AutoSendAccessibilityService.triggerGeminiLiveAutoStart, 2026-09-10-revert-auto-lock-screen, Revert auto re-lock screen, LockScreenHelper
+
+### Community 302 - "2026-09-11-glasses-action-button-and-headphone-age"
+Cohesion: 0.47
+Nodes (6): Double tap window 700ms, 2026-09-11-glasses-action-button-and-headphone-agent-plan, Glasses action button HUD behavior, Double tap range 180-500ms, MirrorNotificationListener headphone TTS reading, VOICE_AGENT_AURA action
+
+### Community 303 - "2026-09-11-fix-gemini-google-app-hijack-plan / 202"
 Cohesion: 0.47
 Nodes (3): 2026-09-11-fix-gemini-google-app-hijack-plan, 2026-09-11-fix-gemini-live-and-voice-auto-click-root-cause, accessibility canPerformGestures flag
 
-### Community 274 - "ActionPolicy / ActionPolicy.kt"
+### Community 304 - "Master Protocol (Caveman + CodeGraph + Superpowers"
 Cohesion: 0.40
-Nodes (4): ActionPolicy, ALLOW_ALL, CONFIRM_SENSITIVE, DENY_ALL
+Nodes (4): CodeGraph Mandatory Search and Sync, Master Protocol (Caveman + CodeGraph + Superpowers), RTK Terminal Output Compression Filter, Superpowers Planning Workflow
 
-### Community 285 - "Notas & Mapas screen (iOS design, Companion Hub)"
+### Community 307 - "PROJECT_MEMORY.md / ANDROID_SETUP_GUIDE.md"
+Cohesion: 0.40
+Nodes (4): ANDROID_SETUP_GUIDE.md, ARCHITECTURE.md, BUILD_INSTRUCTIONS.md, README.md
+
+### Community 308 - "BluetoothDeviceManager / AppDatabase (Room v6)"
+Cohesion: 0.40
+Nodes (4): AppDatabase (Room v6), BluetoothDeviceEntity, BluetoothDeviceManager, DevicesActivity and DevicesViewModel
+
+### Community 309 - "SmallModelTaskPipeline / MeetingAiProcessor"
+Cohesion: 0.40
+Nodes (4): MeetingAiProcessor, NoteAiProcessor, SmallModelTaskPipeline, TextChunker
+
+### Community 310 - "Meizu MYVU AR Glasses Android Client / AI Micro-Ta"
+Cohesion: 0.40
+Nodes (4): AI Micro-Tasks Architecture (ai/pipeline), Dual BLE/RFCOMM SPP Link, Meizu MYVU AR Glasses Android Client, Proactive Agent (Today & HUD)
+
+### Community 316 - "APK Build and Deployment Instructions / Gradle 9.9"
+Cohesion: 0.50
+Nodes (3): Gradle 9.9.2 Wrapper (assembleDebug, assembleRelease, test), APK Build and Deployment Instructions, JKS Signing Keystore and keystore.properties
+
+### Community 317 - "Notas & Mapas screen (iOS design, Companion Hub) /"
 Cohesion: 0.50
 Nodes (4): Notas & Mapas screen (iOS design, Companion Hub), Bottom navigation (Hub, Devices, AR Studio, Translate, Notas), Mapa Mental Generativo IA card (Lanzamiento Hardware Q3 & UX, nodes: Sensores EMG, Audio Espacial, Arquitectura Q3 Wearable, Overlay Visual, P2P Sincronia), Notas y Reuniones list (voice note with IA summary, Sprint sync with detected actions, continuous transcription)
 
-### Community 286 - "SpeechAudioSession & TextToSpeechHelper (Notific"
+### Community 318 - "ActivityLogActivity and LogFilter / LogBus"
 Cohesion: 0.50
-Nodes (3): SpeechAudioSession & TextToSpeechHelper (Notification Audio Ducking), Universal DevicesActivity & ScannedDevice Discovery Model, SpeechAudioSession Refcounted Ducking & Volume Recovery Design
+Nodes (3): ActivityLogActivity and LogFilter, CrashReporter, LogBus
 
-### Community 288 - "Create Reminder Skill / Calendar Events Skill"
+### Community 319 - "GlassesEventHandler / InboundRouter"
+Cohesion: 0.50
+Nodes (4): GlassGesture, GlassesEventHandler, InboundRouter, SensitiveActionGate
+
+### Community 320 - "2026-09-10-restore-physical-button-and-temple-touc"
+Cohesion: 0.83
+Nodes (4): 2026-09-10-restore-physical-button-and-temple-touch-gemini-plan, key_event_sender telemetry (1 button, 2 temple touchpad), Physical button STT to configured model flow, Temple touch gestures mapped to Gemini
+
+### Community 321 - "2026-09-11-fix-real-device-battery-indicators-plan"
+Cohesion: 0.83
+Nodes (3): 2026-09-11-fix-real-device-battery-indicators-plan, BluetoothDeviceManager battery events, InboundRouter.checkBatteryUpdate
+
+### Community 324 - "Create Reminder Skill / Calendar Events Skill"
 Cohesion: 0.67
 Nodes (3): Calendar Events Skill, Create Reminder Skill, Quick Alarm Timer Skill
 
-### Community 289 - "Currency Convert Skill / Calculator Math Financi"
+### Community 325 - "Currency Convert Skill / Calculator Math Financial"
 Cohesion: 0.67
 Nodes (3): Calculator Math Financial Skill, Currency Convert Skill, Currency Rate Skill
 
-### Community 290 - "DuckDuckGo Search Skill / Google Search Skill"
+### Community 326 - "DuckDuckGo Search Skill / Google Search Skill"
 Cohesion: 1.00
 Nodes (3): DuckDuckGo Search Skill, Google Search Skill, News Search Skill
 
-### Community 291 - "Gemini Live Assistant Skill / Health Summary Ski"
+### Community 327 - "Gemini Live Assistant Skill / Health Summary Skill"
 Cohesion: 0.67
 Nodes (3): Gemini Live Assistant Skill, Health Summary Skill, HUD Navigation Skill
 
-### Community 295 - "Plan: Prioritized Sequential Contact Search and "
-Cohesion: 1.00
-Nodes (3): Plan: Prioritized Sequential Contact Search and Semantic Fallback, findBestContactMatch, SEMANTIC_ALIASES
-
-### Community 296 - "Plan: Quick AI Access and Sidebar Menu / NotesAc"
+### Community 330 - "CommonDeviceActions / GlassesSettingsActivity"
 Cohesion: 0.67
-Nodes (3): Plan: Quick AI Access and Sidebar Menu, NotesActivity, Sidebar Navigation Drawer
+Nodes (3): CommonDeviceActions, GlassesSettingsActivity, HeadphoneSettingsActivity
+
+### Community 331 - "OpenAiTranscriptionClient / AudioChunker"
+Cohesion: 0.67
+Nodes (3): AudioChunker, OpenAiTranscriptionClient, TranscriptMerger
 
 ## Knowledge Gaps
-- **290 isolated node(s):** `GENERIC`, `HEADPHONES`, `SMART_GLASSES`, `ACTION_BUTTON`, `DOUBLE_TAP` (+285 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 958 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **179 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **359 isolated node(s):** `ConnectMenu`, `Credentials`, `NeedClientId`, `None`, `RestoreFromDriveConfirm` (+354 more)
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 1054 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **198 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `LogBus` connect `LogBus / AutoSendAccessibilityService.kt` to `CodeCalculatorMathHandler / CodeCalculatorMathHa`, `.log / .warn`, `userMessage / SkillRegistry.kt`, `GlassPanelViewModel.kt / dispatchers`, `OpenAppHandler.kt / OpenAppHandler`, `.error / PhoneActionExecutor`, `SmartOcrScannerHandler.kt / SmartOcrScannerHandl`, `UnreadWhatsappSummaryHandler.kt / .execute`, `WebPageSummarizerHandler.kt / WebPageSummarizerH`, `ConnectionManager.kt / jsonobject`, `WikipediaSearchHandler.kt / WikipediaSearchHandl`, `XTwitterSearchHandler.kt / XTwitterSearchHandler`, `BtTransportTest.kt / ByteBuffer`, `SearchIndex / Kind`, `AiChatController.kt / AiChatController`, `locale / BackupManager.kt`, `.schedule / BroadcastReceiver`, `Bonding.kt / Bonding`, `GlassPanelContent.kt / AiSettingsActivity.kt`, `LogEntry / DeviceSource`, `RecordingDetailActivity / RecordingDetailActivit`, `.processAndExecute / SkillExecutor.kt`, `NoteDetailActivity / NoteDetailActivity.kt`, `SettingsPages.kt / SettingsSection`, `ReminderRepository / Reminder`, `ChatSidebarBottomSheet.kt / ChatSidebarBottomShe`, `BleTransport / BleTransport.kt`, `TaskChecklistController.kt / TaskChecklistContro`, `VoiceRecorderActivity / VoiceRecorderActivity.kt`, `GoogleDriveSyncHelper.kt / DocumentExtractor.kt`, `OpenAiTranscriptionClient / WhisperLocalClientTe`, `MirrorNotificationListener / MirrorNotificationL`, `RecognitionListener / SttSource`, `SendTelegramHandler.kt / SkillHandler`, `BleMessageChannel / .feed`, `WeatherSync / WeatherSync.kt`, `.scheduleReminder / ReminderScheduler.kt`, `ActivityLogActivity.kt / .onCreate`, `RelaySupervisor / .check`, `MyvuService / MyvuService.kt`, `BleHeartbeat / MockScheduler`, `LockScreenHelper / SendTrampolineActivity.kt`, `GlassesScanner / GlassesScanner.kt`, `GlassesMicStream / GlassesMicStream.kt`, `.execute / SkillRegistry`, `QuickAlarmTimerHandler.kt / QuickAlarmTimerHandl`, `.trace / .scheduleInitMessage`, `TouchGestureManager.kt / InboundRouter.kt`, `.testCrashReporterInterception / CrashReporterTe`, `ContextualHudWorker.kt / ContextualHudWorker`, `ChatActivity.kt / ChatActivity`, `CallContactHandler.kt / .execute`, `HudAnswerPager / .open`, `MindMapController / MindMapController.kt`, `AudioProfiles / AudioProfiles.kt`, `MyvuVoiceInteractionService.kt / .onHandleAssist`, `SendSmsHandler.kt / .execute`, `SmartTranslateHudHandler.kt / .execute`, `GoogleOAuthActivity.kt / .onCreate`, `TranslationSession / HudMessageQueue`, `FusedLocationSource.kt / FusedLocationSource`, `AiVoiceRecorderHandler.kt / AiVoiceRecorderHandl`, `AttachmentUiController.kt / AttachmentUiControll`, `AiProtocol / .askText`, `CurrencyRateHandler.kt / CurrencyRateHandler`, `DuckDuckGoSearchHandler.kt / DuckDuckGoSearchHan`?**
-  _High betweenness centrality (0.185) - this node is a cross-community bridge._
-- **What connects `GENERIC`, `HEADPHONES`, `SMART_GLASSES` to the rest of the system?**
-  _290 weakly-connected nodes found - possible documentation gaps or missing edges._
+- **Why does `LogBus` connect `LogBus / .warn()` to `CodeCalculatorMathHandler / CodeCalculatorMathHand`, `DevicesContent.kt / PermissionsActivity.kt`, `.log() / .error()`, `WeatherForecastHandler.kt / WeatherForecastHandler`, `GlassPanelContent.kt / AiSettingsActivity.kt`, `WebPageSummarizerHandler.kt / WebPageSummarizerHan`, `GlassesScanner / ModernizationCoreTest.kt`, `FusedLocationSource.kt / FusedLocationSource`, `AutoSendAccessibilityService / AutoSendAccessibili`, `AiResponseDelivery / AiProtocol`, `.tryRoute() / TodoRepository`, `ReminderScheduler.kt / .scheduleReminder()`, `CalendarEventsHandler.kt / .execute()`, `CurrencyConvertHandler.kt / CurrencyConvertHandler`, `VoiceRecorderActivity.kt / locale`, `CurrencyRateHandler.kt / CurrencyRateHandler`, `DuckDuckGoSearchHandler.kt / DuckDuckGoSearchHandl`, `.processAndExecute() / SensitiveActionGate.kt`, `userMessage() / AppError`, `ReminderRepository / Reminder`, `GoogleSearchHandler.kt / GoogleSearchHandler`, `GlassesEventHandler.kt / ActionExecutor`, `NewsSearchHandler.kt / NewsSearchHandler`, `RagHistorySearchHandler.kt / .execute()`, `SendEmailHandler.kt / SendEmailHandler`, `SmartOcrScannerHandler.kt / SmartOcrScannerHandler`, `HeadphoneGestureManager.kt / HeadphoneGestureManag`, `jsonobject / JSONArray`, `UnreadEmailsSummaryHandler.kt / .execute()`, `UnreadNotificationsHandler.kt / .execute()`, `UnreadTelegramSummaryHandler.kt / .execute()`, `UnreadWhatsappSummaryHandler.kt / .execute()`, `NavSession / .stop()`, `RecognitionListener / SttSource`, `WikipediaSearchHandler.kt / WikipediaSearchHandler`, `MediaPlaybackHelper.kt / PlaybackAction`, `RoutineRunner.kt / ReminderNotifier.kt`, `SendTelegramHandler.kt / SkillHandler`, `BleMessageChannel / .feed()`, `WeatherSync / WeatherSync.kt`, `LockScreenHelper / SendTrampolineActivity.kt`, `DevicesViewModel.kt / BtTransport.kt`, `ChatEngineService.kt / ChatEngineService`, `MirrorNotificationListener.kt / MirrorNotification`, `GlassesMicStream / GlassesMicStream.kt`, `BleTransportTest.kt / AudioChunker.kt`, `ToolCallingIntegrationTest.kt / Skill`, `Geo.kt / RelaySupervisor.kt`, `AudioProfiles / .trace()`, `UserProfileAnalyzer.kt / UserProfileAnalyzer`, `VoiceRecordingRepository / LocalDatabase`, `RoutineScheduler.kt / .schedule()`, `HudAnswerPager / .open()`, `.execute() / HttpRetry`, `BluetoothDeviceManager.kt / Bonding.kt`, `BlePairing.kt / StarryCrypto`, `TouchGestureManager.kt / InboundRouter.kt`, `BackupViewModel.kt / BackupViewModel`, `QuickAlarmTimerHandler.kt / QuickAlarmTimerHandler`, `GmailService.kt / urlencoder`, `MyvuVoiceInteractionService.kt / .onHandleAssist()`, `LogBus.kt / HudMessageQueue`, `CallContactHandler.kt / .execute()`, `PhoneActionExecutor.kt / ReminderRepository.kt`, `OpenAppHandler.kt / OpenAppHandler`, `SkillRegistry.kt / .initialize()`, `dispatchers / withcontext`?**
+  _High betweenness centrality (0.104) - this node is a cross-community bridge._
+- **What connects `ConnectMenu`, `Credentials`, `NeedClientId` to the rest of the system?**
+  _359 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `Prefs / Context` be split into smaller, more focused modules?**
-  _Cohesion score 0.09115341545352744 - nodes in this community are weakly interconnected._
-- **Why does `Prefs` connect `Prefs / Context` to `GlassPanelViewModel.kt / dispatchers`, `.processFullMeeting / MeetingAiProcessor`, `LogBus / AutoSendAccessibilityService.kt`, `GlassesSettingsViewModel / HeadphoneSettingsView`, `ConnectionManager.kt / jsonobject`, `GlassPanelContent.kt / AiSettingsActivity.kt`, `GlassPanelViewModel / .ready`, `SensitiveActionGate / SensitiveActionGateTest.kt`, `.getParkingLocation / .testSpatialMemory`, `SettingsPages.kt / SettingsSection`, `ChatSidebarBottomSheet.kt / ChatSidebarBottomShe`, `.activeConnection / .tryRoute`, `MirrorNotificationListener / MirrorNotificationL`, `GlassesEventHandlerPolicyTest / GlassesEventHand`, `.applyDefaults / GlassesConfig`, `WeatherSync / WeatherSync.kt`, `Prefs.kt / Plan: Screen Relock Timeout`, `MyvuService / MyvuService.kt`, `.execute / SkillRegistry`, `TouchGestureManager.kt / InboundRouter.kt`, `StandaloneAiAndServiceToggleTest.kt / Standalone`, `ContextualHudWorker.kt / ContextualHudWorker`, `ChatActivity.kt / ChatActivity`, `AiConversationSttTest.kt / SttProvider`, `.setAutoReconnectEnabled / .onCreate`, `runtimeenvironment / DailyAssistantAutomationTes`, `AiSettingsScreen / .actionPolicy`?**
-  _High betweenness centrality (0.064) - this node is a cross-community bridge._
-- **Should `.log / .warn` be split into smaller, more focused modules?**
-  _Cohesion score 0.05420054200542006 - nodes in this community are weakly interconnected._
-- **Why does `AttachmentType` connect `Attachment / DocumentExtractor` to `GoogleDriveSyncHelper.kt / DocumentExtractor.kt`?**
-  _High betweenness centrality (0.029) - this node is a cross-community bridge._
-- **Should `userMessage / SkillRegistry.kt` be split into smaller, more focused modules?**
-  _Cohesion score 0.045454545454545456 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.0857555143269429 - nodes in this community are weakly interconnected._
+- **Why does `Prefs` connect `Prefs / Context` to `GlassPanelContent.kt / AiSettingsActivity.kt`, `DevicesContent.kt / PermissionsActivity.kt`, `HomeScreens.kt / DetailComposePanels.kt`, `GlassesScanner / ModernizationCoreTest.kt`, `.tryRoute() / TodoRepository`, `RoutinesTest.kt / ScheduleRoutineHandler.kt`, `GlassPanelViewModel.kt / GlassPanelViewModel`, `VoiceRecorderActivity.kt / locale`, `GlassesSettingsViewModel.kt / GlassesSettingsViewM`, `.processAndExecute() / SensitiveActionGate.kt`, `ReminderRepository / Reminder`, `GlassesEventHandler.kt / ActionExecutor`, `AiConversation / .askAi()`, `AiSettingsScreen() / AiProvider`, `AgentViewModel.kt / AgentViewModel`, `.setAutoReconnectEnabled() / .performTotalDisconne`, `SpeechAudioSession / SpeechAudioSession.kt`, `MyvuService / MyvuService.kt`, `RoutineRunner.kt / ReminderNotifier.kt`, `.applyDefaults() / GlassesConfig`, `WeatherSync / WeatherSync.kt`, `NoteAiProcessor.kt / NoteAiProcessor`, `AppDatabase.kt / AiConversation.kt`, `.userLocale() / .systemPrompt()`, `.getParkingLocation() / .testSpatialMemory()`, `WhisperLocalClientTest.kt / WhisperLocalClient`, `SensitiveActionGateTest.kt / SensitiveActionGateTe`, `ChatActivity.kt / LockScreenHelper.kt`, `SmartTranslateHudHandler.kt / TranslationSession`, `MirrorNotificationListener.kt / MirrorNotification`, `NotificationAppsViewModel.kt / NotificationAppsVie`, `AgenticToolExecutor.kt / AgenticToolExecutor`, `ConnectionManager.kt / LinkProtocol.kt`, `SettingsGestureConfigTest.kt / SettingsGestureConf`, `TtsPlayer.kt / TtsPlayer`, `BluetoothDeviceManager.kt / Bonding.kt`, `ActivityLogViewModel.kt / ActivityLogViewModel`, `TouchGestureManager.kt / InboundRouter.kt`, `ContextualHudWorker.kt / ServiceWatchdogReceiver.k`, `CreateReminderHandler.kt / .parseDetailed()`, `GlassesEventHandlerPolicyTest / GlassesEventHandle`, `AiConversationSttTest.kt / AiConversationSttTest`, `MeetingAiProcessor / MeetingAiProcessor.kt`, `VoiceNoteRecorder / VoiceNoteRecorder.kt`?**
+  _High betweenness centrality (0.092) - this node is a cross-community bridge._
+- **Should `GlassPanelContent.kt / AiSettingsActivity.kt` be split into smaller, more focused modules?**
+  _Cohesion score 0.06227106227106227 - nodes in this community are weakly interconnected._
+- **Why does `ConnectionManager` connect `ConnectionManager / .safeSend()` to `.scheduleInitMessage() / Transport`, `.log() / .error()`, `GlassesScanner / ModernizationCoreTest.kt`, `ConnectionManagerTest / Test`, `Runnable / .onCreate()`, `GlassPanelViewModel.kt / GlassPanelViewModel`, `.beginConnect() / .start()`, `TrackpadActivity.kt / PairingOverlay.kt`, `AiConversation / .askAi()`, `.sendAction() / .trackpadStart()`, `BleTransport / BleTransport.kt`, `TrackpadActivity / .tick()`, `MyvuService / MyvuService.kt`, `.applyDefaults() / GlassesConfig`, `.onSessionReady() / .sendActionNow()`, `DeviceInfo / .establishBleSession()`, `.query() / .updateGlassesBattery()`, `MirrorNotificationListener.kt / MirrorNotification`, `TodayViewModel.kt / TodayViewModel`, `ConnectionManager.kt / LinkProtocol.kt`?**
+  _High betweenness centrality (0.036) - this node is a cross-community bridge._
+- **Should `DevicesContent.kt / PermissionsActivity.kt` be split into smaller, more focused modules?**
+  _Cohesion score 0.047619047619047616 - nodes in this community are weakly interconnected._

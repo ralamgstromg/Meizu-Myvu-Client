@@ -81,6 +81,7 @@ class HealthService(context: Context) : SensorEventListener {
         }
     }
 
+    @Synchronized
     fun registerHardwareSensor() {
         if (sensorManager == null) return
         if (!hasActivityRecognitionPermission()) {
@@ -93,12 +94,12 @@ class HealthService(context: Context) : SensorEventListener {
         try {
             val stepCounter = sensorManager.getDefaultSensor(Sensor.TYPE_STEP_COUNTER)
             if (stepCounter != null) {
-                // Batch steps up to 60s to allow phone CPU to remain in deep sleep (low power)
+                // Batch steps up to 120s to allow phone CPU to remain in deep sleep (low power)
                 val ok = sensorManager.registerListener(
                     this,
                     stepCounter,
                     SensorManager.SENSOR_DELAY_NORMAL,
-                    60_000_000
+                    120_000_000
                 )
                 if (ok) {
                     registered = true
@@ -114,7 +115,7 @@ class HealthService(context: Context) : SensorEventListener {
                         this,
                         stepDetector,
                         SensorManager.SENSOR_DELAY_NORMAL,
-                        60_000_000
+                        120_000_000
                     )
                     if (ok) {
                         registered = true
@@ -132,6 +133,7 @@ class HealthService(context: Context) : SensorEventListener {
         }
     }
 
+    @Synchronized
     fun unregisterHardwareSensor() {
         if (!isSensorRegistered) return
         try {

@@ -3,8 +3,8 @@ package com.myvu.client.transport
 import com.myvu.client.transport.ble.BleHeartbeat
 import com.myvu.client.transport.ble.BleMessageChannel
 import com.myvu.client.transport.ble.BlePackets
-import com.myvu.client.transport.ble.BleParsedPacket
 import com.myvu.client.transport.ble.BleReassembler
+import com.myvu.client.transport.ble.BleTransport
 import com.myvu.client.transport.ble.Uuids
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
@@ -204,5 +204,12 @@ class BleTransportTest {
         currentTime += 6000L
         assertFalse(heartbeat.isDataActive)
         assertEquals(BleHeartbeat.STANDARD_INTERVAL_MS, heartbeat.interval)
+    }
+
+    @Test
+    fun testMaxAttemptsForDisconnectStatusLimitsTimeout147() {
+        assertEquals(1, BleTransport.maxAttemptsForDisconnectStatus(BleTransport.GATT_TIMEOUT_147))
+        assertEquals(3, BleTransport.maxAttemptsForDisconnectStatus(BleTransport.GATT_ERROR_133))
+        assertEquals(0, BleTransport.maxAttemptsForDisconnectStatus(19))
     }
 }

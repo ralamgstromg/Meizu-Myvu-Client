@@ -609,9 +609,7 @@ class ConnectionManager(
         }
         val dev = adapter.getRemoteDevice(target)
         device = dev
-        if (audioProfiles == null) {
-            audioProfiles = AudioProfiles(context, adapter, target, audioListener)
-        }
+        // Diferir AudioProfiles hasta onReady() para no abrir proxies HFP/A2DP ni reintentar cuando BLE falla (status=147).
         // Fresh relay state per connection attempt (see the field comment).
         bleSession = RelaySession()
 
@@ -641,6 +639,14 @@ class ConnectionManager(
     override fun onReady(transport: BleTransport) {
         LogBus.log("BLE link stable -- starting the ECDH bond")
         state = ConnectionState.PAIRING
+        if (audioProfiles == null) {
+            val bm = context.getSystemService(Context.BLUETOOTH_SERVICE) as? BluetoothManager
+            val adapter = bm?.adapter
+            val target = targetMac
+            if (adapter != null && !target.isNullOrBlank()) {
+                audioProfiles = AudioProfiles(context, adapter, target, audioListener)
+            }
+        }
         // Lectura pasiva del estado HFP/A2DP actual sin lanzar paging clásico simultáneo al handshake ECDH BLE.
         val btStatus = audioProfiles?.currentBtStatus() ?: LinkCommands.BTSTATUS_CONNECTED_ACL
         lastSentBtStatus = btStatus
@@ -1591,10 +1597,10 @@ class ConnectionManager(
         private const val RELAY_ESTABLISH_TIMEOUT_MS = 10000L
         private const val RECONNECT_BASE_MS = 2000L
         private const val RECONNECT_MAX_MS = 60000L
-        /** Tras MAX_FAST_RECONNECT_ATTEMPTS (~4 min), usa scan BLE pasivo sin sondeo periódico activo. */
-        private const val MAX_FAST_RECONNECT_ATTEMPTS = 8
+        /** Tras MAX_FAST_RECONNECT_ATTEMPTS (~2-3 min), usa scan BLE pasivo sin sondeo periódico activo. */
+        internal const val MAX_FAST_RECONNECT_ATTEMPTS = 2
         private const val SLOW_RECONNECT_MS = 1800000L
-        private const val BLE_IDLE_SETTLE_MS = 6000L
+        private const val BLE_IDLE_SETTLE_MS = 3000L
         private const val BLE_POST_INTERACTION_SETTLE_MS = 1500L
         private const val AUDIO_CONNECT_DELAY_MS = 1200L
         /** Same notification text inside this window is sent once. Matches the mirror's own 3 s dedupe. */

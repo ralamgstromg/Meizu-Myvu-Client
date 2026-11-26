@@ -16,6 +16,7 @@ import com.myvu.client.app.feature.Notifications
 import com.myvu.client.core.GlassesConfig
 import com.myvu.client.core.LogBus
 import com.myvu.client.core.Prefs
+import com.myvu.client.data.BluetoothDeviceType
 import java.lang.ref.WeakReference
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -90,17 +91,19 @@ class MirrorNotificationListener : NotificationListenerService() {
         // isPackageAllowed() also applies the hard block list (system noise, us).
         val pkg = sbn.packageName
 
-        // Sync health metrics from wearable notifications even if not mirrored to HUD
-        n.extras?.let { ext ->
-            val t = charSequence(ext, Notification.EXTRA_TITLE)
-            val txt = charSequence(ext, Notification.EXTRA_TEXT)
-            val big = charSequence(ext, Notification.EXTRA_BIG_TEXT)
-            val sub = charSequence(ext, Notification.EXTRA_SUB_TEXT)
-            val combined = "$t $txt $big $sub"
-            try {
-                com.myvu.client.health.HealthService.getInstance(this)
-                    .parseNotificationForHealthMetrics(pkg, t, combined)
-            } catch (ignored: Exception) {}
+        // Only parse health metrics from actual fitness/wearable packages to avoid string churn on every notification.
+        if (isLikelyHealthPackage(pkg)) {
+            n.extras?.let { ext ->
+                val t = charSequence(ext, Notification.EXTRA_TITLE)
+                val txt = charSequence(ext, Notification.EXTRA_TEXT)
+                val big = charSequence(ext, Notification.EXTRA_BIG_TEXT)
+                val sub = charSequence(ext, Notification.EXTRA_SUB_TEXT)
+                val combined = "$t $txt $big $sub"
+                try {
+                    com.myvu.client.health.HealthService.getInstance(this)
+                        .parseNotificationForHealthMetrics(pkg, t, combined)
+                } catch (ignored: Exception) {}
+            }
         }
 
         if (!Prefs.isPackageAllowed(this, pkg)) {
@@ -115,8 +118,9 @@ class MirrorNotificationListener : NotificationListenerService() {
         val title = charSequence(extras, Notification.EXTRA_TITLE)
         val text = charSequence(extras, Notification.EXTRA_TEXT)
 
-        // Filter noise flags (ongoing events, group summaries) and empty content
+        // Filter noise flags (ongoing events, group summaries), transient upload/sending progress, and empty content
         if (NotificationFilter.isNoiseOrEmpty(n.flags, title, text)) return
+        if (NotificationFilter.isTransientProgressNotification(extras, title, text)) return
 
         // Content-based deduplication (identical title + text within 3s window)
         if (notificationFilter.isDuplicateContent(pkg, title, text)) return
@@ -137,13 +141,26 @@ class MirrorNotificationListener : NotificationListenerService() {
                 val connectedDevices = dao.getConnectedDevices()
                 val activeDevices = if (connectedDevices.isNotEmpty()) connectedDevices else listOfNotNull(dao.getActiveConnectedDevice())
 
+                val connection = MyvuService.activeConnection()
+                val activeGlasses = activeDevices.firstOrNull { it.deviceType == BluetoothDeviceType.SMART_GLASSES.name }
+                    ?: BluetoothDeviceManager.getInstance(this@MirrorNotificationListener).getActiveGlasses()
+                val effectiveDevices = if (
+                    connection != null &&
+                    activeGlasses != null &&
+                    activeDevices.none { it.macAddress.equals(activeGlasses.macAddress, ignoreCase = true) }
+                ) {
+                    activeDevices + activeGlasses
+                } else {
+                    activeDevices
+                }
+
                 // 1. Audio handling (TTS Readout)
                 // If any active or connected device has audio/TTS enabled, speak aloud
                 val maxWords = com.myvu.client.core.Prefs.notificationMaxWords(this@MirrorNotificationListener)
                 val app = appLabel(pkg)
                 val ttsText = NotificationDigest.spoken(app, title, text, maxWords)
                 lastSpokenNotification = ttsText
-                val audioDevice = activeDevices.firstOrNull { it.isAudioNotificationEnabled() }
+                val audioDevice = effectiveDevices.firstOrNull { it.isAudioNotificationEnabled() }
                 if (audioDevice != null) {
                     // Queued, not flushed: a second notification must not cut off the first. Ducks other audio.
                     com.myvu.client.core.TextToSpeechHelper.init(this@MirrorNotificationListener)
@@ -157,16 +174,14 @@ class MirrorNotificationListener : NotificationListenerService() {
                 }
 
                 // 2. Visual handling (Glasses HUD Display)
-                // Display on Smart Glasses HUD if:
-                // - Glasses are actively connected
-                // - AND at least one active device (glasses or connected headphone/wearable) has visual notifications enabled (BOTH or VISUAL_ONLY)
-                val connection = MyvuService.activeConnection()
-                if (connection == null) {
-                    LogBus.trace("not mirroring ${appLabel(pkg)} to glasses: HUD not connected")
+                // Display on Smart Glasses HUD only when session is actually READY (prevents dropped actions & wasted timers).
+                if (connection == null || connection.state != ConnectionState.READY) {
+                    LogBus.trace("not mirroring ${appLabel(pkg)} to glasses: HUD session not ready (${connection?.state})")
                     return@launch
                 }
 
-                val visualRequested = activeDevices.any { it.isVisualNotificationEnabled() }
+                val visualRequested = effectiveDevices.any { it.isVisualNotificationEnabled() } ||
+                    (effectiveDevices.none { it.deviceType == BluetoothDeviceType.SMART_GLASSES.name } && activeGlasses == null)
                 if (!visualRequested) {
                     LogBus.log("Visual notification handling disabled for active devices -- skipping HUD mirror")
                     return@launch
@@ -255,6 +270,13 @@ class MirrorNotificationListener : NotificationListenerService() {
         }
     }
 
+    private fun isLikelyHealthPackage(pkg: String): Boolean {
+        val p = pkg.lowercase()
+        return p.contains("health") || p.contains("fit") || p.contains("garmin") ||
+            p.contains("zepp") || p.contains("huami") || p.contains("wearable") ||
+            p.contains("strava") || p.contains("xiaomi") || p.contains("huawei")
+    }
+
     companion object {
         @Volatile
         private var _instance: WeakReference<MirrorNotificationListener>? = null
@@ -272,20 +294,18 @@ class MirrorNotificationListener : NotificationListenerService() {
                 LogBus.log("Notification already spoken recently; not repeating it for the glasses")
                 return
             }
-            val toSpeak = if (!text.isNullOrBlank()) {
-                text
-            } else {
-                "No hay notificaciones recientes para leer."
+            if (text.isNullOrBlank()) {
+                // The glasses fire this request on their own (e.g. when a card appears); announcing "nothing to read"
+                // each time was the constant "no hay notificaciones" message. Stay silent instead.
+                LogBus.log("Glasses asked to read a notification but none was recorded; staying silent")
+                return
             }
+            val toSpeak = text
             LogBus.log("Speaking notification on demand: $toSpeak")
             // speak() binds the engine itself; an extra init-callback speak would read the text twice.
             com.myvu.client.core.TextToSpeechHelper.speak(toSpeak, context = context)
         }
 
-        /**
-         * Notification access is granted in system settings, not by a runtime
-         * dialog, so the UI has to check the state itself and deep-link there.
-         */
         /**
          * Ask the system to (re)bind this listener.
          *
@@ -321,6 +341,20 @@ class MirrorNotificationListener : NotificationListenerService() {
             }
         }
 
+        /**
+         * Whether a pending notification from [pkg] belongs in a [cat] summary. The generic case only drops the
+         * hard block list (system noise, this app): a substring test on "android" also hid Gmail, Google Messages
+         * and every other com.google.android.* app, so the summary claimed there was nothing pending.
+         */
+        @JvmStatic
+        internal fun matchesSummaryCategory(cat: String, pkg: String, blocked: Set<String>): Boolean = when {
+            cat.contains("email") || cat.contains("correo") ->
+                pkg.contains("outlook") || pkg.contains("gm") || pkg.contains("mail")
+            cat.contains("whatsapp") -> pkg.contains("whatsapp")
+            cat.contains("telegram") -> pkg.contains("telegram")
+            else -> pkg !in blocked
+        }
+
         @JvmStatic
         fun getUnreadSummary(category: String?): String {
             val listener = instance ?: return "Activa el acceso a notificaciones en los ajustes del teléfono para leer tus mensajes pendientes."
@@ -334,21 +368,14 @@ class MirrorNotificationListener : NotificationListenerService() {
                 val sb = StringBuilder()
                 var count = 0
                 val cat = category?.lowercase() ?: ""
+                val blocked = Prefs.blockedPackages(listener)
 
                 for (sbn in sbns) {
                     if (sbn?.notification == null) continue
                     if (sbn.isOngoing) continue // Ignorar reproductores multimedia y servicios en curso
                     val pkg = sbn.packageName ?: continue
 
-                    val matches = when {
-                        cat.contains("email") || cat.contains("correo") ->
-                            pkg.contains("outlook") || pkg.contains("gm") || pkg.contains("mail")
-                        cat.contains("whatsapp") -> pkg.contains("whatsapp")
-                        cat.contains("telegram") -> pkg.contains("telegram")
-                        else -> !pkg.contains("com.myvu.client") && !pkg.contains("android")
-                    }
-
-                    if (!matches) continue
+                    if (!matchesSummaryCategory(cat, pkg, blocked)) continue
 
                     val n = sbn.notification
                     val extras = n.extras ?: continue

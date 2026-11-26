@@ -1,6 +1,8 @@
 package com.myvu.client.service
 
 import android.content.Context
+import android.graphics.Rect
+import android.view.accessibility.AccessibilityNodeInfo
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -8,11 +10,45 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
+@Config(sdk = [34])
 class AutoSendAccessibilityServiceTest {
+
+    private class FakeTreeNode(
+        pkg: String = "com.google.android.googlequicksearchbox",
+        desc: String? = null,
+        visible: Boolean = true,
+        clickable: Boolean = false
+    ) : AccessibilityNodeInfo() {
+        private val children = mutableListOf<AccessibilityNodeInfo>()
+        var clickCount = 0
+
+        init {
+            packageName = pkg
+            contentDescription = desc
+            isVisibleToUser = visible
+            isClickable = clickable
+        }
+
+        fun addTestChild(child: AccessibilityNodeInfo) {
+            children.add(child)
+        }
+
+        override fun getChildCount(): Int = children.size
+        override fun getChild(index: Int): AccessibilityNodeInfo? = children.getOrNull(index)
+        override fun performAction(action: Int): Boolean {
+            if (action == ACTION_CLICK && isClickable) {
+                clickCount++
+                return true
+            }
+            return false
+        }
+    }
 
     private lateinit var context: Context
 
@@ -20,6 +56,9 @@ class AutoSendAccessibilityServiceTest {
     fun setUp() {
         context = RuntimeEnvironment.getApplication()
         AutoSendAccessibilityService.isAutoSendActive = false
+        AutoSendAccessibilityService.isAutoCallActive = false
+        AutoSendAccessibilityService.isGeminiLiveActive = false
+        AutoSendAccessibilityService.isGeminiVoiceActive = false
         AutoSendAccessibilityService.targetPackage = null
     }
 
@@ -104,5 +143,59 @@ class AutoSendAccessibilityServiceTest {
         AutoSendAccessibilityService.activeInstance = mockService
         assertTrue(AutoSendAccessibilityService.isAccessibilityServiceEnabled(context))
         AutoSendAccessibilityService.activeInstance = null
+    }
+
+    @Test
+    fun testIsTapPointWithinScreenRejectsNegativeZeroAndOutOfBounds() {
+        assertFalse(AutoSendAccessibilityService.isTapPointWithinScreen(Rect(-80, 100, -10, 160), 1080, 2400))
+        assertFalse(AutoSendAccessibilityService.isTapPointWithinScreen(Rect(100, -90, 200, -10), 1080, 2400))
+        assertFalse(AutoSendAccessibilityService.isTapPointWithinScreen(Rect(100, 100, 100, 100), 1080, 2400))
+        assertFalse(AutoSendAccessibilityService.isTapPointWithinScreen(Rect(1200, 100, 1300, 200), 1080, 2400))
+        assertFalse(AutoSendAccessibilityService.isTapPointWithinScreen(Rect(100, 2500, 200, 2600), 1080, 2400))
+        assertTrue(AutoSendAccessibilityService.isTapPointWithinScreen(Rect(400, 1800, 520, 1920), 1080, 2400))
+    }
+
+    @Test
+    @Suppress("DEPRECATION")
+    fun testPerformSafeCoordinateTapRejectsOffscreenNodeWithoutThrowing() {
+        val service = Robolectric.buildService(AutoSendAccessibilityService::class.java).create().get()
+        val offscreenNode = AccessibilityNodeInfo.obtain().apply {
+            setBoundsInScreen(Rect(-120, -60, -20, -10))
+        }
+        assertFalse(service.performSafeCoordinateTap(offscreenNode, "offscreen_test"))
+        service.onAccessibilityEvent(null)
+    }
+
+    @Test
+    fun testFindAndClickGeminiLiveButtonTraversesDeepTreeAndIgnoresInvisibleNodes() {
+        val service = Robolectric.buildService(AutoSendAccessibilityService::class.java).create().get()
+        val root = FakeTreeNode(desc = "root")
+        // Add 200 dummy siblings (> old 160-node BFS limit) plus an invisible decoy
+        repeat(200) { idx ->
+            root.addTestChild(FakeTreeNode(desc = "item_$idx"))
+        }
+        val invisibleDecoy = FakeTreeNode(desc = "Usar Live", visible = false, clickable = true)
+        val visibleLiveBtn = FakeTreeNode(desc = "Usar Live", visible = true, clickable = true)
+        root.addTestChild(invisibleDecoy)
+        root.addTestChild(visibleLiveBtn)
+
+        assertTrue(service.findAndClickGeminiLiveButton(root))
+        assertEquals(0, invisibleDecoy.clickCount)
+        assertEquals(1, visibleLiveBtn.clickCount)
+    }
+
+    @Test
+    fun testHasPendingUnlockAutomationOnlyWhenAutomationActive() {
+        assertFalse(AutoSendAccessibilityService.hasPendingUnlockAutomation())
+
+        AutoSendAccessibilityService.isAutoCallActive = true
+        assertTrue(AutoSendAccessibilityService.hasPendingUnlockAutomation())
+        AutoSendAccessibilityService.isAutoCallActive = false
+
+        AutoSendAccessibilityService.isGeminiLiveActive = true
+        assertTrue(AutoSendAccessibilityService.hasPendingUnlockAutomation())
+        AutoSendAccessibilityService.isGeminiLiveActive = false
+
+        assertFalse(AutoSendAccessibilityService.hasPendingUnlockAutomation())
     }
 }

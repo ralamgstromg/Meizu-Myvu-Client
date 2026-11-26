@@ -59,6 +59,29 @@ class BleHeartbeatTest {
     }
 
     @Test
+    fun switchesToDeepIdleIntervalAfterProlongedInactivity() {
+        val scheduler = MockScheduler()
+        val timeProvider = MockTimeProvider(10_000L)
+        val heartbeat = BleHeartbeat(null, null, scheduler, timeProvider)
+
+        heartbeat.start()
+        heartbeat.notifyDataActivity()
+        assertEquals(BleHeartbeat.EXTENDED_INTERVAL_MS, heartbeat.interval)
+
+        // Advance past ACTIVE_DATA_TIMEOUT_MS (15s) but before DEEP_IDLE_AFTER_MS (60s)
+        timeProvider.time = 35_000L
+        assertEquals(BleHeartbeat.STANDARD_INTERVAL_MS, heartbeat.interval)
+
+        // Advance past DEEP_IDLE_AFTER_MS (60s) -> battery-saving 30s heartbeat
+        timeProvider.time = 70_000L
+        assertEquals(BleHeartbeat.DEEP_IDLE_INTERVAL_MS, heartbeat.interval)
+        assertEquals(30000L, heartbeat.interval)
+
+        scheduler.lastRunnable?.run()
+        assertEquals(30000L, scheduler.lastDelayMs)
+    }
+
+    @Test
     fun heartbeatStopsWhenLinkBecomesInactive() {
         val scheduler = MockScheduler()
         val timeProvider = MockTimeProvider(1000L)

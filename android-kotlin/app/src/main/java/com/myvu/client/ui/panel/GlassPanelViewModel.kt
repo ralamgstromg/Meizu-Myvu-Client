@@ -139,13 +139,20 @@ class GlassPanelViewModel(app: Application) : AndroidViewModel(app) {
         if (!bound) ctx.bindService(Intent(ctx, MyvuService::class.java), serviceConnection, 0)
         if (devicesJob == null) devicesJob = viewModelScope.launch {
             BluetoothDeviceManager.getInstance(ctx).getAllDevicesFlow().collect { devices ->
-                val active = devices.find { it.isConnected } ?: devices.find { it.isPrimary } ?: devices.firstOrNull()
+                val active = devices.find { it.isConnected && it.isPrimary }
+                    ?: devices.find { it.isConnected }
+                    ?: devices.find { it.isPrimary }
+                    ?: devices.firstOrNull()
+                val candidateMac = active?.takeIf {
+                    it.deviceType == BluetoothDeviceType.SMART_GLASSES.name &&
+                        !it.macAddress.equals(BluetoothDeviceManager.PLACEHOLDER_GLASSES_MAC, ignoreCase = true)
+                }?.macAddress
                 _state.update {
                     it.copy(
                         activeDeviceName = active?.name,
                         activeDeviceConnected = active?.isConnected == true,
                         activeDeviceType = active?.let { d -> runCatching { BluetoothDeviceType.valueOf(d.deviceType) }.getOrNull() } ?: BluetoothDeviceType.GENERIC,
-                        mac = if (it.mac.isEmpty() && active?.deviceType == BluetoothDeviceType.SMART_GLASSES.name) active.macAddress else it.mac
+                        mac = if (it.mac.isEmpty() && candidateMac != null) candidateMac else it.mac
                     )
                 }
             }
@@ -164,7 +171,11 @@ class GlassPanelViewModel(app: Application) : AndroidViewModel(app) {
         val provider = AiProvider.fromId(Prefs.aiProvider(ctx)).label
         _state.update {
             it.copy(
-                mac = it.mac.ifEmpty { Prefs.targetMac(ctx) },
+                mac = it.mac.ifEmpty {
+                    Prefs.targetMac(ctx).takeUnless { m ->
+                        m.equals(BluetoothDeviceManager.PLACEHOLDER_GLASSES_MAC, ignoreCase = true)
+                    }.orEmpty()
+                },
                 masterService = Prefs.autoReconnectEnabled(ctx),
                 wifi = Prefs.wifiEnabled(ctx), zen = Prefs.zenModeEnabled(ctx), wear = Prefs.wearDetectionEnabled(ctx),
                 musicTp = Prefs.musicTouchPanelEnabled(ctx), air = Prefs.airModeEnabled(ctx),
@@ -294,7 +305,11 @@ class GlassPanelViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             val devices = withContext(Dispatchers.IO) { AppDatabase.getInstance(ctx).bluetoothDeviceDao().getAllDevices() }
             val primaryMac = Prefs.primaryDeviceMac(ctx)
-            val target: BluetoothDeviceEntity? = devices.find { it.isConnected } ?: devices.find { it.macAddress == primaryMac } ?: devices.find { it.isPrimary }
+            val target: BluetoothDeviceEntity? =
+                devices.firstOrNull { it.isConnected && it.isPrimary }
+                    ?: devices.firstOrNull { it.isConnected }
+                    ?: devices.firstOrNull { it.macAddress == primaryMac }
+                    ?: devices.firstOrNull { it.isPrimary }
             val mode = DeviceNotificationMode.fromId(target?.notificationMode ?: DeviceNotificationMode.BOTH.name)
             val msg = DeviceNotificationTester.run(
                 ctx, mode, hudTitle = nTitle, hudBody = nBody,

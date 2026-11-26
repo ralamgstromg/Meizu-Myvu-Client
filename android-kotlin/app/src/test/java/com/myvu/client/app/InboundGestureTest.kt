@@ -3,7 +3,6 @@ package com.myvu.client.app
 import com.myvu.client.app.feature.GlassGesture
 import com.myvu.client.app.feature.TouchGestureManager
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
@@ -57,9 +56,9 @@ class InboundGestureTest {
     }
 
     @Test
-    fun decodesTripleTapAndLongPress() {
+    fun decodesTripleTapFromTouchGestureCode3AndLongPress() {
         val json = "{\"action\":\"event_tracking\",\"data\":{\"action\":\"sync_glass_event\"," +
-                "\"value\":[{\"action_name\":\"triple_tap\",\"action_value\":3}," +
+                "\"value\":[{\"action_name\":\"touch_gesture\",\"action_value\":3}," +
                 "{\"action_name\":\"long_press\",\"action_value\":4}]}}"
         router.handle(json)
 
@@ -68,6 +67,14 @@ class InboundGestureTest {
         assertEquals(3, receivedGestures[0].code)
         assertEquals(GlassGesture.LONG_PRESS, receivedGestures[1].gesture)
         assertEquals(4, receivedGestures[1].code)
+    }
+
+    @Test
+    fun decodesLongTapAndLongClickAsLongPressInsteadOfTap() {
+        assertEquals(GlassGesture.LONG_PRESS, GlassGesture.fromCode(1, "long_tap"))
+        assertEquals(GlassGesture.LONG_PRESS, GlassGesture.fromCode(1, "long_click"))
+        assertEquals(GlassGesture.TRIPLE_TAP, GlassGesture.fromCode(3, "touch_gesture"))
+        assertEquals(GlassGesture.ACTION_BUTTON, GlassGesture.fromCode(3, "action_button"))
     }
 
     @Test
@@ -115,20 +122,18 @@ class InboundGestureTest {
 
     @Test
     fun glassesEventHandlerWiresTouchGestureToManager() {
-        var pageClosedCalled = false
-        var wakeCalled = false
         var lastTriggerCode = -1
 
         val delegate = object : GlassesEventHandler.Delegate {
-            override fun wakeRelay() { wakeCalled = true }
+            override fun wakeRelay() {}
             override fun triggerAi(triggerCode: Int) { lastTriggerCode = triggerCode }
-            override fun pageClosed() { pageClosedCalled = true }
+            override fun pageClosed() {}
             override fun refreshWeather() {}
             override fun updateBattery(battery: Int, isCharging: Boolean) {}
             override fun sendAction(actionJson: String) {}
         }
 
-        val handler = GlassesEventHandler(null, router, delegate)
+        GlassesEventHandler(null, router, delegate)
         TouchGestureManager.resetDebounceForTesting()
         val json = "{\"action\":\"event_tracking\",\"data\":{\"action\":\"sync_glass_event\"," +
                 "\"value\":[{\"action_name\":\"long_press\",\"action_value\":4}]}}"
@@ -185,20 +190,17 @@ class InboundGestureTest {
             override fun sendAction(actionJson: String) {}
         }
 
-        val handler = GlassesEventHandler(null, router, delegate)
+        GlassesEventHandler(null, router, delegate)
         TouchGestureManager.resetDebounceForTesting()
 
-        // code 3 hardware trigger from glasses physical button
         val json = "{\"code\":3,\"payload\":{\"control\":1}}"
         router.handle(json)
 
-        // Must directly trigger AI model pipeline (STT -> Configured Model)
         assertEquals(3, lastTriggerCode)
     }
 
     @Test
     fun ignoresNonGestureSystemTelemetryEvents() {
-        // Real-world telemetry packets from glasses that are NOT touch gestures
         val json = "{\"action\":\"event_tracking\",\"data\":{\"action\":\"sync_glass_event\"," +
                 "\"value\":[" +
                 "{\"_event_type_\":\"action\",\"name\":\"suspend_stats\"}," +
@@ -214,26 +216,25 @@ class InboundGestureTest {
                 "]}}"
         router.handle(json)
 
-        // None of these should be dispatched as touch gestures!
         assertTrue(receivedGestures.isEmpty())
     }
 
     @Test
     fun decodesTempleKeyEventsWithAllSendersAndKeyCodes() {
         val json = "{\"action\":\"event_tracking\",\"data\":{\"action\":\"sync_glass_event\",\"value\":[" +
-                "{\"_event_type_\":\"action_x\",\"_event_name_\":\"key_event\",\"_event_attr_value_\":{\"key_code\":\"210\",\"down_or_up\":1,\"key_event_sender\":1}}," + // Temple Tap (sender 1)
-                "{\"_event_type_\":\"action_x\",\"_event_name_\":\"key_event\",\"_event_attr_value_\":{\"key_code\":\"211\",\"down_or_up\":1,\"key_event_sender\":1}}," + // Temple Double Tap (sender 1)
-                "{\"_event_type_\":\"action_x\",\"_event_name_\":\"key_event\",\"_event_attr_value_\":{\"key_code\":\"212\",\"down_or_up\":1,\"key_event_sender\":1}}," + // Temple Long Press (sender 1)
-                "{\"_event_type_\":\"action_x\",\"_event_name_\":\"key_event\",\"_event_attr_value_\":{\"key_code\":\"206\",\"down_or_up\":1,\"key_event_sender\":1}}," + // Temple Swipe Forward (sender 1)
-                "{\"_event_type_\":\"action_x\",\"_event_name_\":\"key_event\",\"_event_attr_value_\":{\"key_code\":\"207\",\"down_or_up\":1,\"key_event_sender\":1}}," + // Temple Swipe Backward (sender 1)
-                "{\"_event_type_\":\"action_x\",\"_event_name_\":\"key_event\",\"_event_attr_value_\":{\"key_code\":\"210\",\"down_or_up\":1,\"key_event_sender\":4}}," + // Phonepad Tap (sender 4)
-                "{\"_event_type_\":\"action_x\",\"_event_name_\":\"key_event\",\"_event_attr_value_\":{\"key_code\":\"211\",\"down_or_up\":1,\"key_event_sender\":4}}," + // Phonepad Double Tap (sender 4)
-                "{\"_event_type_\":\"action_x\",\"_event_name_\":\"key_event\",\"_event_attr_value_\":{\"key_code\":\"212\",\"down_or_up\":1,\"key_event_sender\":4}}," + // Phonepad Long Press (sender 4)
-                "{\"_event_type_\":\"action_x\",\"_event_name_\":\"key_event\",\"_event_attr_value_\":{\"key_code\":\"200\",\"down_or_up\":1,\"key_event_sender\":3}}," + // Generic Tap (sender 3)
-                "{\"_event_type_\":\"action_x\",\"_event_name_\":\"key_event\",\"_event_attr_value_\":{\"key_code\":\"201\",\"down_or_up\":1,\"key_event_sender\":2}}," + // Temple Swipe Forward (sender 2)
-                "{\"_event_type_\":\"action_x\",\"_event_name_\":\"key_event\",\"_event_attr_value_\":{\"key_code\":\"202\",\"down_or_up\":1,\"key_event_sender\":2}}," + // Action Button Click (sender 2)
-                "{\"_event_type_\":\"action_x\",\"_event_name_\":\"key_event\",\"_event_attr_value_\":{\"key_code\":\"237\",\"down_or_up\":1,\"key_event_sender\":2}}," + // Temple Swipe Backward (sender 2)
-                "{\"_event_type_\":\"action_x\",\"_event_name_\":\"key_event\",\"_event_attr_value_\":{\"key_code\":\"210\",\"down_or_up\":0,\"key_event_sender\":1}}" +  // Release keyup - ignored
+                "{\"_event_type_\":\"action_x\",\"_event_name_\":\"key_event\",\"_event_attr_value_\":{\"key_code\":\"210\",\"down_or_up\":1,\"key_event_sender\":1}}," +
+                "{\"_event_type_\":\"action_x\",\"_event_name_\":\"key_event\",\"_event_attr_value_\":{\"key_code\":\"211\",\"down_or_up\":1,\"key_event_sender\":1}}," +
+                "{\"_event_type_\":\"action_x\",\"_event_name_\":\"key_event\",\"_event_attr_value_\":{\"key_code\":\"212\",\"down_or_up\":1,\"key_event_sender\":1}}," +
+                "{\"_event_type_\":\"action_x\",\"_event_name_\":\"key_event\",\"_event_attr_value_\":{\"key_code\":\"206\",\"down_or_up\":1,\"key_event_sender\":1}}," +
+                "{\"_event_type_\":\"action_x\",\"_event_name_\":\"key_event\",\"_event_attr_value_\":{\"key_code\":\"207\",\"down_or_up\":1,\"key_event_sender\":1}}," +
+                "{\"_event_type_\":\"action_x\",\"_event_name_\":\"key_event\",\"_event_attr_value_\":{\"key_code\":\"210\",\"down_or_up\":1,\"key_event_sender\":4}}," +
+                "{\"_event_type_\":\"action_x\",\"_event_name_\":\"key_event\",\"_event_attr_value_\":{\"key_code\":\"211\",\"down_or_up\":1,\"key_event_sender\":4}}," +
+                "{\"_event_type_\":\"action_x\",\"_event_name_\":\"key_event\",\"_event_attr_value_\":{\"key_code\":\"212\",\"down_or_up\":1,\"key_event_sender\":4}}," +
+                "{\"_event_type_\":\"action_x\",\"_event_name_\":\"key_event\",\"_event_attr_value_\":{\"key_code\":\"200\",\"down_or_up\":1,\"key_event_sender\":3}}," +
+                "{\"_event_type_\":\"action_x\",\"_event_name_\":\"key_event\",\"_event_attr_value_\":{\"key_code\":\"201\",\"down_or_up\":1,\"key_event_sender\":2}}," +
+                "{\"_event_type_\":\"action_x\",\"_event_name_\":\"key_event\",\"_event_attr_value_\":{\"key_code\":\"202\",\"down_or_up\":1,\"key_event_sender\":2}}," +
+                "{\"_event_type_\":\"action_x\",\"_event_name_\":\"key_event\",\"_event_attr_value_\":{\"key_code\":\"237\",\"down_or_up\":1,\"key_event_sender\":2}}," +
+                "{\"_event_type_\":\"action_x\",\"_event_name_\":\"key_event\",\"_event_attr_value_\":{\"key_code\":\"210\",\"down_or_up\":0,\"key_event_sender\":1}}" +
                 "]}}"
         router.handle(json)
 
@@ -317,14 +318,12 @@ class InboundGestureTest {
 
     @Test
     fun filtersParasiticSwipeWhenSimultaneousTapOccursInBatch() {
-        // Exact payload from log line 361: finger landing produces micro-swipe (206) and tap (210) at same timestamp
         val json = "{\"action\":\"event_tracking\",\"data\":{\"action\":\"sync_glass_event\",\"value\":[" +
                 "{\"_action_value_\":\"key_event\",\"_event_attr_value_\":{\"down_or_up\":\"1\",\"key_code\":\"206\",\"key_event_sender\":2,\"key_event_time\":7133096},\"_event_id_\":\"key_event\"}," +
                 "{\"_action_value_\":\"key_event\",\"_event_attr_value_\":{\"down_or_up\":\"1\",\"key_code\":\"210\",\"key_event_sender\":2,\"key_event_time\":7133096},\"_event_id_\":\"key_event\"}" +
                 "]}}"
         router.handle(json)
 
-        // The parasitic swipe forward (206) at the exact same key_event_time must be filtered out
         assertEquals(1, receivedGestures.size)
         assertEquals(GlassGesture.TAP, receivedGestures[0].gesture)
         assertEquals(210, receivedGestures[0].code)
@@ -332,6 +331,21 @@ class InboundGestureTest {
 
     @Test
     fun filtersDuplicateBounceTapsWithIdenticalTimestampInBatch() {
+        // Sub-second stamps (…058010 vs …058030): a real bounce, filtered.
+        val json = "{\"action\":\"event_tracking\",\"data\":{\"action\":\"sync_glass_event\",\"value\":[" +
+                "{\"_action_value_\":\"key_event\",\"_event_attr_value_\":{\"down_or_up\":\"1\",\"key_code\":\"210\",\"key_event_sender\":1,\"key_event_time\":1789075058010},\"_event_id_\":\"key_event\"}," +
+                "{\"_action_value_\":\"key_event\",\"_event_attr_value_\":{\"down_or_up\":\"1\",\"key_code\":\"210\",\"key_event_sender\":1,\"key_event_time\":1789075058030},\"_event_id_\":\"key_event\"}" +
+                "]}}"
+        router.handle(json)
+
+        assertEquals(1, receivedGestures.size)
+        assertEquals(GlassGesture.TAP, receivedGestures[0].gesture)
+        assertEquals(210, receivedGestures[0].code)
+    }
+
+    @Test
+    fun keepsRepeatedTapsSharingAWholeSecondStamp() {
+        // The glasses truncate stamps to seconds: two real taps in the same second must still count as a double tap.
         val json = "{\"action\":\"event_tracking\",\"data\":{\"action\":\"sync_glass_event\",\"value\":[" +
                 "{\"_action_value_\":\"key_event\",\"_event_attr_value_\":{\"down_or_up\":\"1\",\"key_code\":\"210\",\"key_event_sender\":1,\"key_event_time\":1789075058000},\"_event_id_\":\"key_event\"}," +
                 "{\"_action_value_\":\"key_event\",\"_event_attr_value_\":{\"down_or_up\":\"1\",\"key_code\":\"210\",\"key_event_sender\":1,\"key_event_time\":1789075058000},\"_event_id_\":\"key_event\"}" +
@@ -339,8 +353,7 @@ class InboundGestureTest {
         router.handle(json)
 
         assertEquals(1, receivedGestures.size)
-        assertEquals(GlassGesture.TAP, receivedGestures[0].gesture)
-        assertEquals(210, receivedGestures[0].code)
+        assertEquals(GlassGesture.DOUBLE_TAP, receivedGestures[0].gesture)
     }
 
     @Test
@@ -357,15 +370,27 @@ class InboundGestureTest {
     }
 
     @Test
-    fun synthesizesDoubleTapWhenTwoTapsInSameBatchWithinTimeWindow() {
-        val json = "{\"action\":\"event_tracking\",\"data\":{\"action\":\"sync_glass_event\",\"value\":[" +
+    fun synthesizesDoubleTapAndTripleTapAcrossWidenedBatchWindow() {
+        val doubleJson = "{\"action\":\"event_tracking\",\"data\":{\"action\":\"sync_glass_event\",\"value\":[" +
                 "{\"_action_value_\":\"key_event\",\"_event_attr_value_\":{\"down_or_up\":\"1\",\"key_code\":\"210\",\"key_event_sender\":1,\"key_event_time\":1789075058000},\"_event_id_\":\"key_event\"}," +
-                "{\"_action_value_\":\"key_event\",\"_event_attr_value_\":{\"down_or_up\":\"1\",\"key_code\":\"210\",\"key_event_sender\":1,\"key_event_time\":1789075058200},\"_event_id_\":\"key_event\"}" +
+                "{\"_action_value_\":\"key_event\",\"_event_attr_value_\":{\"down_or_up\":\"1\",\"key_code\":\"210\",\"key_event_sender\":1,\"key_event_time\":1789075058800},\"_event_id_\":\"key_event\"}" +
                 "]}}"
-        router.handle(json)
+        router.handle(doubleJson)
 
         assertEquals(1, receivedGestures.size)
         assertEquals(GlassGesture.DOUBLE_TAP, receivedGestures[0].gesture)
+
+        receivedGestures.clear()
+        val tripleJson = "{\"action\":\"event_tracking\",\"data\":{\"action\":\"sync_glass_event\",\"value\":[" +
+                "{\"_action_value_\":\"key_event\",\"_event_attr_value_\":{\"down_or_up\":\"1\",\"key_code\":\"210\",\"key_event_sender\":1,\"key_event_time\":1789075060000},\"_event_id_\":\"key_event\"}," +
+                "{\"_action_value_\":\"key_event\",\"_event_attr_value_\":{\"down_or_up\":\"1\",\"key_code\":\"210\",\"key_event_sender\":1,\"key_event_time\":1789075060090},\"_event_id_\":\"key_event\"}," +
+                "{\"_action_value_\":\"key_event\",\"_event_attr_value_\":{\"down_or_up\":\"1\",\"key_code\":\"210\",\"key_event_sender\":1,\"key_event_time\":1789075060900},\"_event_id_\":\"key_event\"}" +
+                "]}}"
+        router.handle(tripleJson)
+
+        assertEquals(1, receivedGestures.size)
+        assertEquals(GlassGesture.TRIPLE_TAP, receivedGestures[0].gesture)
+        assertEquals(3, receivedGestures[0].code)
     }
 
     @Test

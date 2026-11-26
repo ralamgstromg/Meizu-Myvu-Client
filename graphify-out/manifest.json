@@ -18,10 +18,10 @@
     "semantic_hash": "f0549307881200fa73128e0c03b22415"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ai/AgenticToolExecutor.kt": {
-    "mtime": 1792159934.5515103,
-    "seen": 1795614730.3051085,
-    "ast_hash": "cba0c9167a4e3883b2c8912e702e5333",
-    "semantic_hash": "cba0c9167a4e3883b2c8912e702e5333"
+    "mtime": 1795619413.670959,
+    "seen": 1795633315.7165716,
+    "ast_hash": "ad2fd3a0108f263286c6972734656f82",
+    "semantic_hash": "ad2fd3a0108f263286c6972734656f82"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ai/AiClient.kt": {
     "mtime": 1792159934.5515103,
@@ -30,22 +30,22 @@
     "semantic_hash": "0eda411faa6e973a1f93267d13df21e1"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ai/AiConversation.kt": {
-    "mtime": 1795611425.4195714,
-    "seen": 1795614730.3051105,
-    "ast_hash": "cba9810cc6a68298583db01f5ae3680b",
-    "semantic_hash": "cba9810cc6a68298583db01f5ae3680b"
+    "mtime": 1795615918.680982,
+    "seen": 1795633315.716575,
+    "ast_hash": "d34ea4b9759d6e962712961e20d48f95",
+    "semantic_hash": "d34ea4b9759d6e962712961e20d48f95"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ai/AiHttpClient.kt": {
-    "mtime": 1795611299.5921931,
-    "seen": 1795614730.3051116,
-    "ast_hash": "4b29cb2dd632c5f8ea0ba0680a93d846",
-    "semantic_hash": "4b29cb2dd632c5f8ea0ba0680a93d846"
+    "mtime": 1795615870.1165292,
+    "seen": 1795633315.716576,
+    "ast_hash": "e7db9fd27ac957924176ee688f32ac2b",
+    "semantic_hash": "e7db9fd27ac957924176ee688f32ac2b"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ai/AiProvider.kt": {
-    "mtime": 1795611299.5923004,
-    "seen": 1795614730.3051126,
-    "ast_hash": "2c2e722db1d94661475a5b7f4454e9cd",
-    "semantic_hash": "2c2e722db1d94661475a5b7f4454e9cd"
+    "mtime": 1795615785.5166187,
+    "seen": 1795633315.716577,
+    "ast_hash": "668af53e155822a85aabb1e10b67b512",
+    "semantic_hash": "668af53e155822a85aabb1e10b67b512"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ai/AiResponse.kt": {
     "mtime": 1792159934.5515103,
@@ -96,10 +96,10 @@
     "semantic_hash": "2f18d53f12b6641e682641dde93f6e7d"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ai/ClaudeClient.kt": {
-    "mtime": 1792159934.5515103,
-    "seen": 1795614730.3051202,
-    "ast_hash": "07338b74ccbae182e9410bcc6f27f9db",
-    "semantic_hash": "07338b74ccbae182e9410bcc6f27f9db"
+    "mtime": 1795615876.355629,
+    "seen": 1795633315.7165864,
+    "ast_hash": "817c0d5b5857d2bce3eae97265377a21",
+    "semantic_hash": "817c0d5b5857d2bce3eae97265377a21"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ai/ConversationState.kt": {
     "mtime": 1792159934.5515103,
@@ -150,10 +150,10 @@
     "semantic_hash": "f4e1fd9d1218576bb991859ec3e4be0a"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ai/HttpTtsClient.kt": {
-    "mtime": 1792159934.5515103,
-    "seen": 1795614730.3051295,
-    "ast_hash": "8249368fb7972713325408d809a7b8ef",
-    "semantic_hash": "8249368fb7972713325408d809a7b8ef"
+    "mtime": 1795619216.455511,
+    "seen": 1795633315.716597,
+    "ast_hash": "27184b27c06257fe581f634423da59d6",
+    "semantic_hash": "27184b27c06257fe581f634423da59d6"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ai/LocalAiClient.kt": {
     "mtime": 1792159934.5515103,
@@ -162,10 +162,10 @@
     "semantic_hash": "def0d500a330421ff7bb0734068f7e71"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ai/MeetingAiProcessor.kt": {
-    "mtime": 1792159934.5515103,
-    "seen": 1795614730.3051333,
-    "ast_hash": "29a6e8e2480e0326923faa2c5378126f",
-    "semantic_hash": "29a6e8e2480e0326923faa2c5378126f"
+    "mtime": 1795621490.818132,
+    "seen": 1795633315.7166011,
+    "ast_hash": "21a6c3250891cbe68b5e79ce112fceff",
+    "semantic_hash": "21a6c3250891cbe68b5e79ce112fceff"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ai/MyvuVoiceInteractionService.kt": {
     "mtime": 1792159934.5515103,
@@ -174,22 +174,22 @@
     "semantic_hash": "ac70533ded60acf95c08b3fad799d198"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ai/NoteAiProcessor.kt": {
-    "mtime": 1792159934.5515103,
-    "seen": 1795614730.3051348,
-    "ast_hash": "5da0782c2f24c25265d6c336d4a8c035",
-    "semantic_hash": "5da0782c2f24c25265d6c336d4a8c035"
+    "mtime": 1795621490.8183393,
+    "seen": 1795633315.716603,
+    "ast_hash": "96ea7336703888f307d6178ecf8355fc",
+    "semantic_hash": "96ea7336703888f307d6178ecf8355fc"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ai/OpenAiClient.kt": {
-    "mtime": 1792159934.5515103,
-    "seen": 1795614730.3051357,
-    "ast_hash": "6dc4c55477a6eed50376ff183e08956a",
-    "semantic_hash": "6dc4c55477a6eed50376ff183e08956a"
+    "mtime": 1795615886.6197927,
+    "seen": 1795633315.716604,
+    "ast_hash": "f00b6400f6679c1564a12bb5d4ba2961",
+    "semantic_hash": "f00b6400f6679c1564a12bb5d4ba2961"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ai/OpenAiTranscriptionClient.kt": {
-    "mtime": 1792159934.5515103,
-    "seen": 1795614730.3051367,
-    "ast_hash": "829a82c563d2e64d7d17ae4f06450e42",
-    "semantic_hash": "829a82c563d2e64d7d17ae4f06450e42"
+    "mtime": 1795619211.3644323,
+    "seen": 1795633315.7166047,
+    "ast_hash": "885f9f1fbe80f024533eefdd07f10abd",
+    "semantic_hash": "885f9f1fbe80f024533eefdd07f10abd"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ai/OpusDecoderStream.kt": {
     "mtime": 1792159934.5515103,
@@ -240,16 +240,16 @@
     "semantic_hash": "48c724ee7dc266e334366952bb6a3902"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ai/TranslationSession.kt": {
-    "mtime": 1792159934.5521455,
-    "seen": 1795614730.3051457,
-    "ast_hash": "0d508e5d4f5307fd241bfee138504d28",
-    "semantic_hash": "0d508e5d4f5307fd241bfee138504d28"
+    "mtime": 1795619400.2883534,
+    "seen": 1795633315.7166164,
+    "ast_hash": "3c7644880a30396009784299179a7844",
+    "semantic_hash": "3c7644880a30396009784299179a7844"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ai/TtsPlayer.kt": {
-    "mtime": 1792252385.2658749,
-    "seen": 1795614730.3051467,
-    "ast_hash": "6e5d2f7b66968cb8ccbca7befff688c2",
-    "semantic_hash": "6e5d2f7b66968cb8ccbca7befff688c2"
+    "mtime": 1795619278.4464695,
+    "seen": 1795633315.716617,
+    "ast_hash": "14d066f81e6b9b41a7ce3b7a96272db4",
+    "semantic_hash": "14d066f81e6b9b41a7ce3b7a96272db4"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ai/TtsProvider.kt": {
     "mtime": 1792159934.5521455,
@@ -264,10 +264,10 @@
     "semantic_hash": "988ec69eed256234781e8e9706383d86"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ai/VoiceNoteRecorder.kt": {
-    "mtime": 1792159934.5521455,
-    "seen": 1795614730.3051496,
-    "ast_hash": "820a0246ef5c63ec6d699e1939bda3fc",
-    "semantic_hash": "820a0246ef5c63ec6d699e1939bda3fc"
+    "mtime": 1795619393.4782481,
+    "seen": 1795633315.7166197,
+    "ast_hash": "8084ed7d09ed9483d4c18cf8d6066c22",
+    "semantic_hash": "8084ed7d09ed9483d4c18cf8d6066c22"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ai/WavAudioEncoder.kt": {
     "mtime": 1792159934.5521455,
@@ -276,10 +276,10 @@
     "semantic_hash": "4ffcf7e34d889e29ff73f5c4ff8c29ba"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ai/WhisperLocalClient.kt": {
-    "mtime": 1792159934.5521455,
-    "seen": 1795614730.305151,
-    "ast_hash": "065408306f7a38ad414ba1e1456f3329",
-    "semantic_hash": "065408306f7a38ad414ba1e1456f3329"
+    "mtime": 1795619215.6906097,
+    "seen": 1795633315.7166219,
+    "ast_hash": "b59e6a78db165b5ab9a77c682c425bc7",
+    "semantic_hash": "b59e6a78db165b5ab9a77c682c425bc7"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/app/AppLayer.kt": {
     "mtime": 1792252505.6627815,
@@ -288,10 +288,10 @@
     "semantic_hash": "d3fd024599693f8e3a7e8d5ce4a9ca3a"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/app/CrashReporter.kt": {
-    "mtime": 1795611288.4021475,
-    "seen": 1795614730.3051527,
-    "ast_hash": "1260a8ab874f90fa2c9316fcb370e885",
-    "semantic_hash": "1260a8ab874f90fa2c9316fcb370e885"
+    "mtime": 1795615815.9376624,
+    "seen": 1795633315.7166274,
+    "ast_hash": "a034970ccd2e5f1fbb5202ac7011df7d",
+    "semantic_hash": "a034970ccd2e5f1fbb5202ac7011df7d"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/app/GlassesEventHandler.kt": {
     "mtime": 1792159934.5528028,
@@ -306,10 +306,10 @@
     "semantic_hash": "2d950f44d8de2d70012b8fd9edc60216"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/app/MyApp.kt": {
-    "mtime": 1795611462.7015977,
-    "seen": 1795614730.3051558,
-    "ast_hash": "d94233c55c7a6b2c2d61758a759877f6",
-    "semantic_hash": "d94233c55c7a6b2c2d61758a759877f6"
+    "mtime": 1795617623.223889,
+    "seen": 1795633315.7166305,
+    "ast_hash": "196689dd432f503a52c4eefcbe253968",
+    "semantic_hash": "196689dd432f503a52c4eefcbe253968"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/app/RelaySession.kt": {
     "mtime": 1792159934.5528028,
@@ -413,17 +413,11 @@
     "ast_hash": "eb45e4562b0231d56d27e28e3a88b8b9",
     "semantic_hash": "eb45e4562b0231d56d27e28e3a88b8b9"
   },
-  "android-kotlin/app/src/main/java/com/myvu/client/core/EdgeToEdgeHelper.kt": {
-    "mtime": 1795611150.6797354,
-    "seen": 1795614730.3051727,
-    "ast_hash": "f68de61a919297ebf9dc272375f8fd84",
-    "semantic_hash": "f68de61a919297ebf9dc272375f8fd84"
-  },
   "android-kotlin/app/src/main/java/com/myvu/client/core/GlassesConfig.kt": {
-    "mtime": 1795610997.1346204,
-    "seen": 1795614730.3051748,
-    "ast_hash": "56976d9218f5f2595e2023a12595bba2",
-    "semantic_hash": "56976d9218f5f2595e2023a12595bba2"
+    "mtime": 1795615800.450414,
+    "seen": 1795633315.7166479,
+    "ast_hash": "b3fd9434d44fb370a5ffa44def06cb32",
+    "semantic_hash": "b3fd9434d44fb370a5ffa44def06cb32"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/core/GoogleDriveSyncHelper.kt": {
     "mtime": 1792159934.5532146,
@@ -474,10 +468,10 @@
     "semantic_hash": "a9cb3b1f6a58cfac84210aef34724b1e"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/core/Prefs.kt": {
-    "mtime": 1795611373.6315036,
-    "seen": 1795614730.305183,
-    "ast_hash": "3dcb517fbfe82aedf6d99df6b8d8eef1",
-    "semantic_hash": "3dcb517fbfe82aedf6d99df6b8d8eef1"
+    "mtime": 1795615530.5814364,
+    "seen": 1795633315.7166564,
+    "ast_hash": "8d37b6a5fd9b6d45ec828952b2f96766",
+    "semantic_hash": "8d37b6a5fd9b6d45ec828952b2f96766"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/core/SecurePrefs.kt": {
     "mtime": 1792159934.5532146,
@@ -486,10 +480,10 @@
     "semantic_hash": "a31c99f681d0d3c955c73f495c7edc8f"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/core/ServiceKeepAliveHelper.kt": {
-    "mtime": 1795611136.4392893,
-    "seen": 1795614730.305186,
-    "ast_hash": "6714786fe3a817cd489b0f990f85b7a4",
-    "semantic_hash": "6714786fe3a817cd489b0f990f85b7a4"
+    "mtime": 1795615329.270889,
+    "seen": 1795633315.7166588,
+    "ast_hash": "92319825eb316f29570cf8b9156c0a82",
+    "semantic_hash": "92319825eb316f29570cf8b9156c0a82"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/core/SslUtils.kt": {
     "mtime": 1792159934.5532146,
@@ -498,16 +492,16 @@
     "semantic_hash": "bf5201e788ee623700ebde6b745a70d3"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/core/TextToSpeechHelper.kt": {
-    "mtime": 1792252385.400877,
-    "seen": 1795614730.3051887,
-    "ast_hash": "93ba19d8570944c2f132df7ff1fad5da",
-    "semantic_hash": "93ba19d8570944c2f132df7ff1fad5da"
+    "mtime": 1795619279.185481,
+    "seen": 1795633315.7166615,
+    "ast_hash": "623d1ba462d1c0675bdbc3efbe579bef",
+    "semantic_hash": "623d1ba462d1c0675bdbc3efbe579bef"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/core/TotalDisconnectHelper.kt": {
-    "mtime": 1792159934.5532146,
-    "seen": 1795614730.3051894,
-    "ast_hash": "7c302ff06222642dd6992406a211bd38",
-    "semantic_hash": "7c302ff06222642dd6992406a211bd38"
+    "mtime": 1795617626.334937,
+    "seen": 1795633315.7166622,
+    "ast_hash": "600aca3c3b8ca10095d75b6178fa637e",
+    "semantic_hash": "600aca3c3b8ca10095d75b6178fa637e"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/crypto/EcKeyPair.kt": {
     "mtime": 1792159934.5537226,
@@ -636,10 +630,10 @@
     "semantic_hash": "cf3b16f1ff8d0548d8dc3d3880f35653"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/health/HealthService.kt": {
-    "mtime": 1792159934.5539484,
-    "seen": 1795614730.3052104,
-    "ast_hash": "31605ff625964173ef8cef5fe38240b8",
-    "semantic_hash": "31605ff625964173ef8cef5fe38240b8"
+    "mtime": 1795617650.3523078,
+    "seen": 1795633315.7166874,
+    "ast_hash": "2eb58e7c9637eb41b9b1885208db29ae",
+    "semantic_hash": "2eb58e7c9637eb41b9b1885208db29ae"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/media/MediaPlaybackHelper.kt": {
     "mtime": 1792159934.5539484,
@@ -804,10 +798,10 @@
     "semantic_hash": "a830a73157652c1edc801f54acc398f8"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/recorder/MeetingAudioRecorder.kt": {
-    "mtime": 1792159934.5546074,
-    "seen": 1795614730.305235,
-    "ast_hash": "ad7a73b58a2ab72cb2d5290e5efe295d",
-    "semantic_hash": "ad7a73b58a2ab72cb2d5290e5efe295d"
+    "mtime": 1795615420.9882958,
+    "seen": 1795633315.7167153,
+    "ast_hash": "4405545d30a3870cf327945feb56a3a8",
+    "semantic_hash": "4405545d30a3870cf327945feb56a3a8"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/reminder/BootReceiver.kt": {
     "mtime": 1795611136.439334,
@@ -840,10 +834,10 @@
     "semantic_hash": "30705ce13deee64d3aaac5ee13efe3fd"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/reminder/ReminderTimeParser.kt": {
-    "mtime": 1792159934.5546496,
-    "seen": 1795614730.3052394,
-    "ast_hash": "692ac9ca146368cb4ba220acdb7cc287",
-    "semantic_hash": "692ac9ca146368cb4ba220acdb7cc287"
+    "mtime": 1795619427.548775,
+    "seen": 1795633315.7167208,
+    "ast_hash": "8c6feeb6a6b5b595a559c5bae2f0cea8",
+    "semantic_hash": "8c6feeb6a6b5b595a559c5bae2f0cea8"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/service/AudioProfiles.kt": {
     "mtime": 1792159934.5547469,
@@ -858,10 +852,10 @@
     "semantic_hash": "73cd59ade2a5500b9f689493646ffbfc"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/service/BluetoothDeviceManager.kt": {
-    "mtime": 1795611204.7508774,
-    "seen": 1795614730.305247,
-    "ast_hash": "d8f85cdf7daf74bbe82778b7a3bb77eb",
-    "semantic_hash": "d8f85cdf7daf74bbe82778b7a3bb77eb"
+    "mtime": 1795617725.1013308,
+    "seen": 1795633315.7167313,
+    "ast_hash": "2fc8f1ab19f9d0fc87c150999d0393f7",
+    "semantic_hash": "2fc8f1ab19f9d0fc87c150999d0393f7"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/service/Bonding.kt": {
     "mtime": 1792159934.5549505,
@@ -876,10 +870,10 @@
     "semantic_hash": "be726eb8cc7fbc6cbcbdb565efbdfeff"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/service/ConnectionManager.kt": {
-    "mtime": 1795611204.7506201,
-    "seen": 1795614730.3052495,
-    "ast_hash": "af130a647a0fb7b31232aa8d623554fe",
-    "semantic_hash": "af130a647a0fb7b31232aa8d623554fe"
+    "mtime": 1795617799.977611,
+    "seen": 1795633315.716734,
+    "ast_hash": "0e7a6f28c83a6a1ea6f7f885f61e8aa6",
+    "semantic_hash": "0e7a6f28c83a6a1ea6f7f885f61e8aa6"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/service/ConnectionState.kt": {
     "mtime": 1792159934.5549505,
@@ -900,10 +894,10 @@
     "semantic_hash": "d2f67bbf757b59fb86ce3c19417e3242"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/service/MyvuService.kt": {
-    "mtime": 1792250279.7082767,
-    "seen": 1795614730.3052526,
-    "ast_hash": "562bf1a00c3b8d479aa7e9275644e6df",
-    "semantic_hash": "562bf1a00c3b8d479aa7e9275644e6df"
+    "mtime": 1795617726.2644708,
+    "seen": 1795633315.716737,
+    "ast_hash": "283cb850d39ec223b645410e13f1528f",
+    "semantic_hash": "283cb850d39ec223b645410e13f1528f"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/service/NotificationFilter.kt": {
     "mtime": 1792159934.5549505,
@@ -918,10 +912,10 @@
     "semantic_hash": "09ab1c4a2c3e13466dcde034566840c7"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/service/ServiceWatchdogReceiver.kt": {
-    "mtime": 1795611136.4392073,
-    "seen": 1795614730.3052564,
-    "ast_hash": "9534d8898a633151f2d7d860e977b4ad",
-    "semantic_hash": "9534d8898a633151f2d7d860e977b4ad"
+    "mtime": 1795617626.2302248,
+    "seen": 1795633315.7167418,
+    "ast_hash": "49a58253f40e748a8d2a32452b31bad0",
+    "semantic_hash": "49a58253f40e748a8d2a32452b31bad0"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/skills/Skill.kt": {
     "mtime": 1792159934.5549505,
@@ -996,10 +990,10 @@
     "semantic_hash": "312fb7f71e45018eb297c1977a52ef55"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/skills/handlers/CreateReminderHandler.kt": {
-    "mtime": 1792159934.5555356,
-    "seen": 1795614730.3052664,
-    "ast_hash": "28e5cf97bc60a7a9575f2a66dee19ff3",
-    "semantic_hash": "28e5cf97bc60a7a9575f2a66dee19ff3"
+    "mtime": 1795619433.2268627,
+    "seen": 1795633315.7167542,
+    "ast_hash": "19393d6e6b6b57eab64d7b54bec3c909",
+    "semantic_hash": "19393d6e6b6b57eab64d7b54bec3c909"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/skills/handlers/CurrencyConvertHandler.kt": {
     "mtime": 1792159934.5555356,
@@ -1086,10 +1080,10 @@
     "semantic_hash": "92a4b2ac06ec9b86b763f9dff103708e"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/skills/handlers/SmartAgendaPlannerHandler.kt": {
-    "mtime": 1792159934.5555356,
-    "seen": 1795614730.3052793,
-    "ast_hash": "071e117eb164ab6cc27e1892f861bf52",
-    "semantic_hash": "071e117eb164ab6cc27e1892f861bf52"
+    "mtime": 1795619448.119093,
+    "seen": 1795633315.7167675,
+    "ast_hash": "10f8fe136ea21e345776cd43d5ba154b",
+    "semantic_hash": "10f8fe136ea21e345776cd43d5ba154b"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/skills/handlers/SmartOcrScannerHandler.kt": {
     "mtime": 1792159934.5555356,
@@ -1098,10 +1092,10 @@
     "semantic_hash": "f23d5888597e50760846523a55a8d481"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/skills/handlers/SmartTranslateHudHandler.kt": {
-    "mtime": 1792159934.5555356,
-    "seen": 1795614730.305281,
-    "ast_hash": "12148e166af0a4f685da1574b846bcfa",
-    "semantic_hash": "12148e166af0a4f685da1574b846bcfa"
+    "mtime": 1795619412.8805482,
+    "seen": 1795633315.7167692,
+    "ast_hash": "5b17eb2d2fac6a7cbc61ed7fd618dacf",
+    "semantic_hash": "5b17eb2d2fac6a7cbc61ed7fd618dacf"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/skills/handlers/UnreadEmailsSummaryHandler.kt": {
     "mtime": 1792159934.5555356,
@@ -1170,10 +1164,10 @@
     "semantic_hash": "36226cd580ef74686f4f5a491e108530"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/transport/ble/BleHeartbeat.kt": {
-    "mtime": 1792159934.5560584,
-    "seen": 1795614730.3052905,
-    "ast_hash": "037817c55a3784f88ce4f4ba5e7f1b87",
-    "semantic_hash": "037817c55a3784f88ce4f4ba5e7f1b87"
+    "mtime": 1795617606.2936277,
+    "seen": 1795633315.716781,
+    "ast_hash": "db4d7dcae804b63655de454e10c31b37",
+    "semantic_hash": "db4d7dcae804b63655de454e10c31b37"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/transport/ble/BleMessageChannel.kt": {
     "mtime": 1792159934.556108,
@@ -1206,10 +1200,10 @@
     "semantic_hash": "48125c375c277d84319dd98b03c2fefb"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/transport/ble/BleTransport.kt": {
-    "mtime": 1792159934.556108,
-    "seen": 1795614730.3052948,
-    "ast_hash": "2c24ebc75329bac6ff4c286be65f87cc",
-    "semantic_hash": "2c24ebc75329bac6ff4c286be65f87cc"
+    "mtime": 1795617606.7826352,
+    "seen": 1795633315.7167864,
+    "ast_hash": "0994e2fd1522435a159613a71d009e7a",
+    "semantic_hash": "0994e2fd1522435a159613a71d009e7a"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/transport/ble/GattOp.kt": {
     "mtime": 1792159934.556108,
@@ -1218,16 +1212,16 @@
     "semantic_hash": "11c1c3d5ce229dad4abecd8e8da58c8f"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/transport/ble/GattQueue.kt": {
-    "mtime": 1792159934.556108,
-    "seen": 1795614730.3052962,
-    "ast_hash": "6cba5fee3be4a7859dd025ed326275c2",
-    "semantic_hash": "6cba5fee3be4a7859dd025ed326275c2"
+    "mtime": 1795617591.3843975,
+    "seen": 1795633315.716788,
+    "ast_hash": "90b9eacf070e3a55821d0a82dd2b6f79",
+    "semantic_hash": "90b9eacf070e3a55821d0a82dd2b6f79"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/transport/ble/GlassesScanner.kt": {
-    "mtime": 1792251815.4906466,
-    "seen": 1795614730.305297,
-    "ast_hash": "e94c318fc23e224817111a8a95eedc83",
-    "semantic_hash": "e94c318fc23e224817111a8a95eedc83"
+    "mtime": 1795615385.6457536,
+    "seen": 1795633315.7167888,
+    "ast_hash": "c2ad7f76253953f659adfa3d6f1ca31c",
+    "semantic_hash": "c2ad7f76253953f659adfa3d6f1ca31c"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/transport/ble/Uuids.kt": {
     "mtime": 1792159934.556108,
@@ -1254,16 +1248,16 @@
     "semantic_hash": "8ecd0f79b6feaf2a0db9c641df1fa0f6"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ui/ActivityLogActivity.kt": {
-    "mtime": 1795613372.4647121,
-    "seen": 1795614730.3053005,
-    "ast_hash": "31024a6513234a47d0509285ff20c746",
-    "semantic_hash": "31024a6513234a47d0509285ff20c746"
+    "mtime": 1795619988.4376214,
+    "seen": 1795633315.7167926,
+    "ast_hash": "1b99cf164a4c951de6cd0950bfb7ad9a",
+    "semantic_hash": "1b99cf164a4c951de6cd0950bfb7ad9a"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ui/ConnectActivity.kt": {
-    "mtime": 1795613019.1778116,
-    "seen": 1795614730.305302,
-    "ast_hash": "483389fb6e84209a255327e2bcbe67ba",
-    "semantic_hash": "483389fb6e84209a255327e2bcbe67ba"
+    "mtime": 1795619932.522739,
+    "seen": 1795633315.716794,
+    "ast_hash": "8d445da96ce4d56bc8234f958b9b1646",
+    "semantic_hash": "8d445da96ce4d56bc8234f958b9b1646"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ui/DeviceManagementBottomSheet.kt": {
     "mtime": 1795612878.5390668,
@@ -1278,10 +1272,10 @@
     "semantic_hash": "fb13b5efd3efccfc8da625601ecbc4e0"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ui/GoogleOAuthActivity.kt": {
-    "mtime": 1792159934.5564609,
-    "seen": 1795614730.305305,
-    "ast_hash": "8e0358bdb6971fc0accd4123c14d07f4",
-    "semantic_hash": "8e0358bdb6971fc0accd4123c14d07f4"
+    "mtime": 1795620740.0213962,
+    "seen": 1795633315.716798,
+    "ast_hash": "387cf23f8c560ffa1bca2d6d1d3de657",
+    "semantic_hash": "387cf23f8c560ffa1bca2d6d1d3de657"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ui/HeadphoneSettingsActivity.kt": {
     "mtime": 1795612515.232748,
@@ -1289,23 +1283,17 @@
     "ast_hash": "e4cdab51d750658ed2de93ffd892e2b3",
     "semantic_hash": "e4cdab51d750658ed2de93ffd892e2b3"
   },
-  "android-kotlin/app/src/main/java/com/myvu/client/ui/LiveRecordingBottomSheet.kt": {
-    "mtime": 1792159934.5564609,
-    "seen": 1795614730.3053067,
-    "ast_hash": "7dacc4c87e93a983e2024b03c03cf738",
-    "semantic_hash": "7dacc4c87e93a983e2024b03c03cf738"
-  },
   "android-kotlin/app/src/main/java/com/myvu/client/ui/NoteDetailActivity.kt": {
-    "mtime": 1792159934.5564609,
-    "seen": 1795614730.3053071,
-    "ast_hash": "6572009ae9a8d9972842161e526f33c2",
-    "semantic_hash": "6572009ae9a8d9972842161e526f33c2"
+    "mtime": 1795621490.8167565,
+    "seen": 1795633315.7167997,
+    "ast_hash": "c0c1a9b470d4b2424b92190d72c47167",
+    "semantic_hash": "c0c1a9b470d4b2424b92190d72c47167"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ui/NotesActivity.kt": {
-    "mtime": 1795610740.8345668,
-    "seen": 1795614730.3053079,
-    "ast_hash": "5f8731f2ac46e561d9fc87452bc98932",
-    "semantic_hash": "5f8731f2ac46e561d9fc87452bc98932"
+    "mtime": 1795620863.2942836,
+    "seen": 1795633315.7168005,
+    "ast_hash": "38f58628db1a7840fcfc26f974d44711",
+    "semantic_hash": "38f58628db1a7840fcfc26f974d44711"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ui/NotificationAppsActivity.kt": {
     "mtime": 1795613214.6342745,
@@ -1314,10 +1302,10 @@
     "semantic_hash": "79e39f9b32a13e2bacc17501425ee119"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ui/RecordingDetailActivity.kt": {
-    "mtime": 1792159934.5564609,
-    "seen": 1795614730.3053105,
-    "ast_hash": "0232aa44adcac51865d53b1f337d567f",
-    "semantic_hash": "0232aa44adcac51865d53b1f337d567f"
+    "mtime": 1795621490.8169777,
+    "seen": 1795633315.7168036,
+    "ast_hash": "fe0fa4e73098f263f95f6cce8060b987",
+    "semantic_hash": "fe0fa4e73098f263f95f6cce8060b987"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ui/SendTrampolineActivity.kt": {
     "mtime": 1792159934.5564609,
@@ -1326,76 +1314,28 @@
     "semantic_hash": "73325d5cfdb8821314cf755ac0817357"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ui/SettingsActivity.kt": {
-    "mtime": 1795613552.8165188,
-    "seen": 1795614730.305312,
-    "ast_hash": "32556b35023b1bfc7232454b36735829",
-    "semantic_hash": "32556b35023b1bfc7232454b36735829"
+    "mtime": 1795619920.369547,
+    "seen": 1795633315.7168052,
+    "ast_hash": "8c984c5e8f8ce40302b7cde857e67314",
+    "semantic_hash": "8c984c5e8f8ce40302b7cde857e67314"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ui/TrackpadActivity.kt": {
-    "mtime": 1795611150.6843572,
-    "seen": 1795614730.3053124,
-    "ast_hash": "3c25f89574c014992d21e09a4b8ceda3",
-    "semantic_hash": "3c25f89574c014992d21e09a4b8ceda3"
-  },
-  "android-kotlin/app/src/main/java/com/myvu/client/ui/TrackpadView.kt": {
-    "mtime": 1792159934.5564609,
-    "seen": 1795614730.3053133,
-    "ast_hash": "17339de56f4f89d10f7090d9e766c201",
-    "semantic_hash": "17339de56f4f89d10f7090d9e766c201"
+    "mtime": 1795620714.7994227,
+    "seen": 1795633315.7168062,
+    "ast_hash": "62c3efe0feaa8320897448544baaa6ab",
+    "semantic_hash": "62c3efe0feaa8320897448544baaa6ab"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ui/VoiceRecorderActivity.kt": {
-    "mtime": 1792159934.5564609,
-    "seen": 1795614730.305314,
-    "ast_hash": "4a882a36f068babc08f3893618dc65e8",
-    "semantic_hash": "4a882a36f068babc08f3893618dc65e8"
-  },
-  "android-kotlin/app/src/main/java/com/myvu/client/ui/VoiceRecordingAdapter.kt": {
-    "mtime": 1792159934.5564609,
-    "seen": 1795614730.3053148,
-    "ast_hash": "8ce7ac1797f4309ceec29a73d14e8bb4",
-    "semantic_hash": "8ce7ac1797f4309ceec29a73d14e8bb4"
-  },
-  "android-kotlin/app/src/main/java/com/myvu/client/ui/WaveformVisualizerView.kt": {
-    "mtime": 1792159934.5564609,
-    "seen": 1795614730.3053155,
-    "ast_hash": "3cfbf006e33175b4697a27dc6ba208dd",
-    "semantic_hash": "3cfbf006e33175b4697a27dc6ba208dd"
+    "mtime": 1795621490.8171868,
+    "seen": 1795633315.716807,
+    "ast_hash": "830aba29b6ff0ce71c446111e2e0320f",
+    "semantic_hash": "830aba29b6ff0ce71c446111e2e0320f"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ui/chat/ChatActivity.kt": {
-    "mtime": 1795610740.8339381,
-    "seen": 1795614730.3053164,
-    "ast_hash": "38795b4c48f54f984341b5508a42bf78",
-    "semantic_hash": "38795b4c48f54f984341b5508a42bf78"
-  },
-  "android-kotlin/app/src/main/java/com/myvu/client/ui/chat/ChatSidebarBottomSheet.kt": {
-    "mtime": 1792159934.5572484,
-    "seen": 1795614730.3053172,
-    "ast_hash": "1406f998d5bf5d6380a840b2aa3e593b",
-    "semantic_hash": "1406f998d5bf5d6380a840b2aa3e593b"
-  },
-  "android-kotlin/app/src/main/java/com/myvu/client/ui/common/AiChatController.kt": {
-    "mtime": 1792159934.5572484,
-    "seen": 1795614730.3053176,
-    "ast_hash": "bcf9576aa80e08f865b8fc8b93d18cbb",
-    "semantic_hash": "bcf9576aa80e08f865b8fc8b93d18cbb"
-  },
-  "android-kotlin/app/src/main/java/com/myvu/client/ui/common/AttachmentUiController.kt": {
-    "mtime": 1792159934.557296,
-    "seen": 1795614730.3053184,
-    "ast_hash": "7c4ecaee4fc54c452c350cb8b50262e4",
-    "semantic_hash": "7c4ecaee4fc54c452c350cb8b50262e4"
-  },
-  "android-kotlin/app/src/main/java/com/myvu/client/ui/common/MindMapController.kt": {
-    "mtime": 1792159934.557296,
-    "seen": 1795614730.305319,
-    "ast_hash": "f0a74379fbff2cab9ba21b05128f6fbe",
-    "semantic_hash": "f0a74379fbff2cab9ba21b05128f6fbe"
-  },
-  "android-kotlin/app/src/main/java/com/myvu/client/ui/common/TaskChecklistController.kt": {
-    "mtime": 1792159934.557296,
-    "seen": 1795614730.30532,
-    "ast_hash": "9a5c4c240dc6b7144dd44af23d39da20",
-    "semantic_hash": "9a5c4c240dc6b7144dd44af23d39da20"
+    "mtime": 1795621984.892834,
+    "seen": 1795633315.7168078,
+    "ast_hash": "08e72aa906cbc30df8b7f1fa3777cd65",
+    "semantic_hash": "08e72aa906cbc30df8b7f1fa3777cd65"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/weather/OpenMeteo.kt": {
     "mtime": 1792159934.5573783,
@@ -1650,10 +1590,10 @@
     "semantic_hash": "37a2f3826160de5836fbd9c8eeed410c"
   },
   "android-kotlin/app/src/test/java/com/myvu/client/service/BluetoothDeviceManagerTest.kt": {
-    "mtime": 1792159934.5619085,
-    "seen": 1795614730.3053894,
-    "ast_hash": "946efe95d9c644fb01ef3d12b1e1c88c",
-    "semantic_hash": "946efe95d9c644fb01ef3d12b1e1c88c"
+    "mtime": 1795617848.7783718,
+    "seen": 1795633315.716893,
+    "ast_hash": "b71690fa5151f0b6e3a2022768b3b27c",
+    "semantic_hash": "b71690fa5151f0b6e3a2022768b3b27c"
   },
   "android-kotlin/app/src/test/java/com/myvu/client/service/ConnectionManagerTeardownTest.kt": {
     "mtime": 1792159934.5619085,
@@ -1662,10 +1602,10 @@
     "semantic_hash": "d353c388c6afb80cbfafa518fad40112"
   },
   "android-kotlin/app/src/test/java/com/myvu/client/service/ConnectionManagerTest.kt": {
-    "mtime": 1792159934.5619085,
-    "seen": 1795614730.3053908,
-    "ast_hash": "3a03f1438bac05c2cfcc802045790f60",
-    "semantic_hash": "3a03f1438bac05c2cfcc802045790f60"
+    "mtime": 1795617846.1283307,
+    "seen": 1795633315.7168946,
+    "ast_hash": "46811358fbc4c060d1584c751a436246",
+    "semantic_hash": "46811358fbc4c060d1584c751a436246"
   },
   "android-kotlin/app/src/test/java/com/myvu/client/service/ConnectionStateTest.kt": {
     "mtime": 1792159934.5619085,
@@ -1686,10 +1626,10 @@
     "semantic_hash": "e327d0c0cf8674fe76d3cd17c7a40e87"
   },
   "android-kotlin/app/src/test/java/com/myvu/client/transport/BleHeartbeatTest.kt": {
-    "mtime": 1792159934.5619085,
-    "seen": 1795614730.3053956,
-    "ast_hash": "bd43b5c2cd3cb8f0fc3d2bc5945e4c19",
-    "semantic_hash": "bd43b5c2cd3cb8f0fc3d2bc5945e4c19"
+    "mtime": 1795617851.4444327,
+    "seen": 1795633315.716901,
+    "ast_hash": "7919c031b5aa3e33f842e6559700a357",
+    "semantic_hash": "7919c031b5aa3e33f842e6559700a357"
   },
   "android-kotlin/app/src/test/java/com/myvu/client/transport/BleTransportTest.kt": {
     "mtime": 1792159934.562051,
@@ -1758,10 +1698,10 @@
     "semantic_hash": "86b4a1135c4eb0eb702e12fb79c06eaf"
   },
   "android-kotlin/README.md": {
-    "mtime": 1795614361.7780168,
-    "seen": 1795614730.3054118,
-    "ast_hash": "0146af46ec87a2080842b2fd674fa78c",
-    "semantic_hash": "0146af46ec87a2080842b2fd674fa78c"
+    "mtime": 1795622183.231575,
+    "seen": 1795633315.7169182,
+    "ast_hash": "91aae23ecea5cbe0c24fa002478aca35",
+    "semantic_hash": "91aae23ecea5cbe0c24fa002478aca35"
   },
   "android-kotlin/app/src/main/assets/captured_init.txt": {
     "mtime": 1788561497.3533251,
@@ -2010,16 +1950,16 @@
     "semantic_hash": "4b10438ba48d695f699c42aefc2bd907"
   },
   "android-kotlin/docs/ARCHITECTURE.md": {
-    "mtime": 1795614361.7788792,
-    "seen": 1795614730.305415,
-    "ast_hash": "387d434661fa357ac9c6ab274838c75e",
-    "semantic_hash": "387d434661fa357ac9c6ab274838c75e"
+    "mtime": 1795622183.23244,
+    "seen": 1795633315.7169197,
+    "ast_hash": "4d2b53eaf54569eb88d73f41ea9f5e32",
+    "semantic_hash": "4d2b53eaf54569eb88d73f41ea9f5e32"
   },
   "android-kotlin/docs/PROJECT_MEMORY.md": {
-    "mtime": 1795614361.781406,
-    "seen": 1795614730.3054156,
-    "ast_hash": "637de95d2ad0b29e0db19ab846d3a638",
-    "semantic_hash": "637de95d2ad0b29e0db19ab846d3a638"
+    "mtime": 1795622279.6431477,
+    "seen": 1795633315.7169201,
+    "ast_hash": "df6d26b402672e52de5caf353a4f1f23",
+    "semantic_hash": "df6d26b402672e52de5caf353a4f1f23"
   },
   "android-kotlin/docs/superpowers/plans/2026-09-09-auto-connect-bluetooth-audio.md": {
     "mtime": 1788962375.3020322,
@@ -2718,16 +2658,16 @@
     "semantic_hash": "a360d3c5b0e7b75dc93a2a00b07f2112"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/hud/ContextualHudEngine.kt": {
-    "mtime": 1795611462.6988912,
-    "seen": 1795614730.305211,
-    "ast_hash": "3bf8d8638691763dd63ad2f0b92dcff2",
-    "semantic_hash": "3bf8d8638691763dd63ad2f0b92dcff2"
+    "mtime": 1795619453.7181795,
+    "seen": 1795633315.7166882,
+    "ast_hash": "9c319d805f34adb3a30b90ac7e220427",
+    "semantic_hash": "9c319d805f34adb3a30b90ac7e220427"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/hud/ContextualHudWorker.kt": {
-    "mtime": 1795611479.3899453,
-    "seen": 1795614730.3052125,
-    "ast_hash": "dfcc13b07aff6f80becf14471ffdecc6",
-    "semantic_hash": "dfcc13b07aff6f80becf14471ffdecc6"
+    "mtime": 1795619454.5141919,
+    "seen": 1795633315.7166893,
+    "ast_hash": "64558a7df66643a732bf0c57036d9062",
+    "semantic_hash": "64558a7df66643a732bf0c57036d9062"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/routines/BirthdayService.kt": {
     "mtime": 1792159934.5546496,
@@ -2778,22 +2718,22 @@
     "semantic_hash": "27a933ed86f3c81adca686021c0b3f7b"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/skills/handlers/ScheduleRoutineHandler.kt": {
-    "mtime": 1792159934.5555356,
-    "seen": 1795614730.3052752,
-    "ast_hash": "49c53ae53af99facc785250e79cc6dc1",
-    "semantic_hash": "49c53ae53af99facc785250e79cc6dc1"
+    "mtime": 1795619444.6060386,
+    "seen": 1795633315.7167635,
+    "ast_hash": "2a8c73bfaaefd510055632e5351ed1d5",
+    "semantic_hash": "2a8c73bfaaefd510055632e5351ed1d5"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ui/AiSettingsActivity.kt": {
-    "mtime": 1795611753.6204188,
-    "seen": 1795614730.3053012,
-    "ast_hash": "9f682926c04b65b47bd954cfe4835ac8",
-    "semantic_hash": "9f682926c04b65b47bd954cfe4835ac8"
+    "mtime": 1795615788.7602265,
+    "seen": 1795633315.7167933,
+    "ast_hash": "cbe40e1cec69be1c3588c41d24225875",
+    "semantic_hash": "cbe40e1cec69be1c3588c41d24225875"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ui/DevicesActivity.kt": {
-    "mtime": 1795612869.0759306,
-    "seen": 1795614730.3053036,
-    "ast_hash": "ae71cc3f6b58008a28f57a9a3207773f",
-    "semantic_hash": "ae71cc3f6b58008a28f57a9a3207773f"
+    "mtime": 1795619945.9369507,
+    "seen": 1795633315.7167962,
+    "ast_hash": "ed02970024c238837bdb7a092930af2b",
+    "semantic_hash": "ed02970024c238837bdb7a092930af2b"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ui/PermissionsActivity.kt": {
     "mtime": 1795613268.53851,
@@ -2802,10 +2742,10 @@
     "semantic_hash": "b18c39ab00ba61b2a65852c6b2c1572e"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ui/components/SettingsComponents.kt": {
-    "mtime": 1795612433.2875655,
-    "seen": 1795614730.3053207,
-    "ast_hash": "6a13a86927e0add14cfbb81fca539d0e",
-    "semantic_hash": "6a13a86927e0add14cfbb81fca539d0e"
+    "mtime": 1795621490.816017,
+    "seen": 1795633315.7168105,
+    "ast_hash": "b8f4aa9ae41d9239045b6450ead2de88",
+    "semantic_hash": "b8f4aa9ae41d9239045b6450ead2de88"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ui/device/DeviceNotificationTester.kt": {
     "mtime": 1795612478.2909343,
@@ -2826,10 +2766,10 @@
     "semantic_hash": "b0547ef73647417a80678df31089e232"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ui/device/GlassesSettingsViewModel.kt": {
-    "mtime": 1795612478.2916849,
-    "seen": 1795614730.3053238,
-    "ast_hash": "586a10041cad7ee5f273188e6a2c2101",
-    "semantic_hash": "586a10041cad7ee5f273188e6a2c2101"
+    "mtime": 1795615801.7044342,
+    "seen": 1795633315.7168148,
+    "ast_hash": "18a7442181610de105b83d7e8073bba7",
+    "semantic_hash": "18a7442181610de105b83d7e8073bba7"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ui/device/HeadphoneSettingsScreen.kt": {
     "mtime": 1795612515.22988,
@@ -2850,16 +2790,16 @@
     "semantic_hash": "bb9edb23c06b1fa838aa73be781e5c18"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ui/devices/DevicesContent.kt": {
-    "mtime": 1795612869.074902,
-    "seen": 1795614730.305327,
-    "ast_hash": "5d9301de5eb0f28feb08837278be90fc",
-    "semantic_hash": "5d9301de5eb0f28feb08837278be90fc"
+    "mtime": 1795619966.845712,
+    "seen": 1795633315.7168183,
+    "ast_hash": "3c5e6b71d5c9042ea040e56f143d48cf",
+    "semantic_hash": "3c5e6b71d5c9042ea040e56f143d48cf"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ui/devices/DevicesViewModel.kt": {
-    "mtime": 1795612869.0744553,
-    "seen": 1795614730.3053277,
-    "ast_hash": "cfe13d0e12a4fded06e7656573b3866b",
-    "semantic_hash": "cfe13d0e12a4fded06e7656573b3866b"
+    "mtime": 1795619961.7422001,
+    "seen": 1795633315.7168193,
+    "ast_hash": "0b2132cdde4b229cb76733f47138a0a0",
+    "semantic_hash": "0b2132cdde4b229cb76733f47138a0a0"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ui/home/AgentViewModel.kt": {
     "mtime": 1795613739.5439534,
@@ -2868,22 +2808,22 @@
     "semantic_hash": "057a1fd23771a175ab4311aeed4c31f6"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ui/home/HomeActivity.kt": {
-    "mtime": 1795613784.0623605,
-    "seen": 1795614730.305329,
-    "ast_hash": "941f3076857e7f7fa0e747795b6353d9",
-    "semantic_hash": "941f3076857e7f7fa0e747795b6353d9"
+    "mtime": 1795619851.8574631,
+    "seen": 1795633315.7168207,
+    "ast_hash": "a813684f2674e3aeac63e1254963fb84",
+    "semantic_hash": "a813684f2674e3aeac63e1254963fb84"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ui/home/HomeRules.kt": {
-    "mtime": 1795613739.5418391,
-    "seen": 1795614730.30533,
-    "ast_hash": "3ade7fb7976732902e703e501153b163",
-    "semantic_hash": "3ade7fb7976732902e703e501153b163"
+    "mtime": 1795619851.0744507,
+    "seen": 1795633315.7168214,
+    "ast_hash": "4cd473064d2c5b994f94b553d75c0c70",
+    "semantic_hash": "4cd473064d2c5b994f94b553d75c0c70"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ui/home/HomeScreens.kt": {
-    "mtime": 1795613784.0618138,
-    "seen": 1795614730.3053308,
-    "ast_hash": "d020720c54d13978463e4c0c2ea1687b",
-    "semantic_hash": "d020720c54d13978463e4c0c2ea1687b"
+    "mtime": 1795619914.7565746,
+    "seen": 1795633315.7168226,
+    "ast_hash": "6f6b1f21d89ccd8685d92360fadf0916",
+    "semantic_hash": "6f6b1f21d89ccd8685d92360fadf0916"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ui/home/LibraryViewModel.kt": {
     "mtime": 1795613739.543347,
@@ -2898,22 +2838,22 @@
     "semantic_hash": "92f4dcfa7b433dc20fec69fd51e64b2e"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ui/home/TodayViewModel.kt": {
-    "mtime": 1795613739.5425863,
-    "seen": 1795614730.305333,
-    "ast_hash": "a50f0e1e9f64f988a2dcf3aff841d20b",
-    "semantic_hash": "a50f0e1e9f64f988a2dcf3aff841d20b"
+    "mtime": 1795619910.5793922,
+    "seen": 1795633315.716825,
+    "ast_hash": "8a70a5d4cb076aeefadf733c1a31a84d",
+    "semantic_hash": "8a70a5d4cb076aeefadf733c1a31a84d"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ui/log/ActivityLogViewModel.kt": {
-    "mtime": 1795613372.4644961,
-    "seen": 1795614730.3053336,
-    "ast_hash": "4b5c1555e593e2d3838dc3ff4a124f12",
-    "semantic_hash": "4b5c1555e593e2d3838dc3ff4a124f12"
+    "mtime": 1795619987.7046318,
+    "seen": 1795633315.716826,
+    "ast_hash": "2335a3142f342ebb0ae33ee3a9eca957",
+    "semantic_hash": "2335a3142f342ebb0ae33ee3a9eca957"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ui/log/LogFilter.kt": {
-    "mtime": 1795613372.4636257,
-    "seen": 1795614730.3053343,
-    "ast_hash": "8ba582b959f8d6e37342e0ff642221c0",
-    "semantic_hash": "8ba582b959f8d6e37342e0ff642221c0"
+    "mtime": 1795619970.8215852,
+    "seen": 1795633315.7168267,
+    "ast_hash": "68be9c062de4a31d06f83f466873cb4a",
+    "semantic_hash": "68be9c062de4a31d06f83f466873cb4a"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ui/notifapps/NotificationAppsViewModel.kt": {
     "mtime": 1795613214.6332746,
@@ -2922,16 +2862,16 @@
     "semantic_hash": "fbcc491d5e0cf3009e81ed44da75fca1"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ui/panel/GlassPanelContent.kt": {
-    "mtime": 1795613019.176243,
-    "seen": 1795614730.3053358,
-    "ast_hash": "2698b30c29926922c96add7f64c00d72",
-    "semantic_hash": "2698b30c29926922c96add7f64c00d72"
+    "mtime": 1795619933.6577568,
+    "seen": 1795633315.716828,
+    "ast_hash": "427a48d551d971bb5845198ffb126a65",
+    "semantic_hash": "427a48d551d971bb5845198ffb126a65"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ui/panel/GlassPanelViewModel.kt": {
-    "mtime": 1795612970.8915954,
-    "seen": 1795614730.3053365,
-    "ast_hash": "1ee3b3f2fbb233100d4e4926bda30e0b",
-    "semantic_hash": "1ee3b3f2fbb233100d4e4926bda30e0b"
+    "mtime": 1795615748.1675735,
+    "seen": 1795633315.7168288,
+    "ast_hash": "800f3f0f4862b9249b312784538c2ef8",
+    "semantic_hash": "800f3f0f4862b9249b312784538c2ef8"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ui/panel/PairingOverlay.kt": {
     "mtime": 1795613019.1752431,
@@ -2970,10 +2910,10 @@
     "semantic_hash": "02ba034d666006085e3e46dfa897bf7a"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ui/settings/SettingsPages.kt": {
-    "mtime": 1795613510.5352902,
-    "seen": 1795614730.305342,
-    "ast_hash": "3713a031ae9dad21fd7c629b25d582af",
-    "semantic_hash": "3713a031ae9dad21fd7c629b25d582af"
+    "mtime": 1795615628.4446354,
+    "seen": 1795633315.716835,
+    "ast_hash": "621be7531f4f5beacb0216d3d6ff89b1",
+    "semantic_hash": "621be7531f4f5beacb0216d3d6ff89b1"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ui/settings/SettingsRoute.kt": {
     "mtime": 1795613552.816456,
@@ -2982,10 +2922,10 @@
     "semantic_hash": "19578d0a2498f34e14f32b97ccc54b9c"
   },
   "android-kotlin/app/src/main/java/com/myvu/client/ui/theme/MyvuTheme.kt": {
-    "mtime": 1795611753.6196134,
-    "seen": 1795614730.3053436,
-    "ast_hash": "fd8f029501371b84178b3d628320a48a",
-    "semantic_hash": "fd8f029501371b84178b3d628320a48a"
+    "mtime": 1795619845.0193548,
+    "seen": 1795633315.716837,
+    "ast_hash": "014a00030365f569f2ea1180ca53f39d",
+    "semantic_hash": "014a00030365f569f2ea1180ca53f39d"
   },
   "android-kotlin/app/src/test/java/com/myvu/client/ai/ConversationMemoryTest.kt": {
     "mtime": 1795611373.6239204,
@@ -3066,16 +3006,16 @@
     "semantic_hash": "8e084890155777b8fb6cdc8aaaf7c141"
   },
   "android-kotlin/app/src/test/java/com/myvu/client/hud/ContextualHudEngineTest.kt": {
-    "mtime": 1795611462.7003489,
-    "seen": 1795614730.3053834,
-    "ast_hash": "1958de6f42c0eb68320c79d7e592929d",
-    "semantic_hash": "1958de6f42c0eb68320c79d7e592929d"
+    "mtime": 1795621302.2211573,
+    "seen": 1795633315.7168853,
+    "ast_hash": "9a20156e1f1af1466b709c279a169c29",
+    "semantic_hash": "9a20156e1f1af1466b709c279a169c29"
   },
   "android-kotlin/app/src/test/java/com/myvu/client/routines/RoutinesTest.kt": {
-    "mtime": 1792159934.5618007,
-    "seen": 1795614730.3053873,
-    "ast_hash": "fc0348617c1dc7b0276b891eeb85b947",
-    "semantic_hash": "fc0348617c1dc7b0276b891eeb85b947"
+    "mtime": 1795621302.9591687,
+    "seen": 1795633315.7168903,
+    "ast_hash": "c5401072a827d4c34ba5cb0d80ed3f5c",
+    "semantic_hash": "c5401072a827d4c34ba5cb0d80ed3f5c"
   },
   "android-kotlin/app/src/test/java/com/myvu/client/search/SearchIndexTest.kt": {
     "mtime": 1792159934.5618007,
@@ -3114,10 +3054,10 @@
     "semantic_hash": "a4b0cde2464e44489642d68e1253a444"
   },
   "android-kotlin/app/src/test/java/com/myvu/client/ui/log/LogFilterTest.kt": {
-    "mtime": 1795613372.466924,
-    "seen": 1795614730.3054018,
-    "ast_hash": "258074a74685befe631bc89b9386e44e",
-    "semantic_hash": "258074a74685befe631bc89b9386e44e"
+    "mtime": 1795621296.8797827,
+    "seen": 1795633315.7169082,
+    "ast_hash": "20a1490cc07dee992d1a913494c2b881",
+    "semantic_hash": "20a1490cc07dee992d1a913494c2b881"
   },
   "android-kotlin/app/src/test/java/com/myvu/client/ui/notifapps/AppListRulesTest.kt": {
     "mtime": 1795613214.647717,
@@ -3150,10 +3090,10 @@
     "semantic_hash": "fd25b976c5ce83cc706d325af36d8310"
   },
   "android-kotlin/scripts/build-apk.sh": {
-    "mtime": 1795610572.3499546,
-    "seen": 1795614730.305408,
-    "ast_hash": "3c788ce969d8d26c03a7469a9d3830b2",
-    "semantic_hash": "3c788ce969d8d26c03a7469a9d3830b2"
+    "mtime": 1795615317.1987038,
+    "seen": 1795633315.7169156,
+    "ast_hash": "de9a3948ce069acb21d6d52daa38e50d",
+    "semantic_hash": "de9a3948ce069acb21d6d52daa38e50d"
   },
   "AGENTS.md": {
     "mtime": 1792159934.5496488,
@@ -3162,10 +3102,10 @@
     "semantic_hash": "10105a9ee0ee67dc6193b61483e41600"
   },
   "README.md": {
-    "mtime": 1795614338.812678,
-    "seen": 1795614730.3054101,
-    "ast_hash": "ceb737fa852897752a055a39183480ab",
-    "semantic_hash": "ceb737fa852897752a055a39183480ab"
+    "mtime": 1795622073.7539916,
+    "seen": 1795633315.7169173,
+    "ast_hash": "4af92c5a6edc0c88c125b9f2cb393aa4",
+    "semantic_hash": "4af92c5a6edc0c88c125b9f2cb393aa4"
   },
   "android-kotlin/app/src/main/assets/skills/built-in/schedule-routine/SKILL.md": {
     "mtime": 1792159934.550792,
@@ -3226,5 +3166,107 @@
     "seen": 1795614730.305422,
     "ast_hash": "5e34b725e1e38bbc8fcfb6217b441eb4",
     "semantic_hash": "5e34b725e1e38bbc8fcfb6217b441eb4"
+  },
+  "android-kotlin/app/src/main/java/com/myvu/client/ai/pipeline/AudioChunker.kt": {
+    "mtime": 1795619150.474491,
+    "seen": 1795633315.7166228,
+    "ast_hash": "fc68ac22560a6e8344b20ce518fd3d60",
+    "semantic_hash": "fc68ac22560a6e8344b20ce518fd3d60"
+  },
+  "android-kotlin/app/src/main/java/com/myvu/client/ai/pipeline/SmallModelTaskPipeline.kt": {
+    "mtime": 1795621490.8179395,
+    "seen": 1795633315.7166238,
+    "ast_hash": "67089efb3401efbef6a0990b00c0056e",
+    "semantic_hash": "67089efb3401efbef6a0990b00c0056e"
+  },
+  "android-kotlin/app/src/main/java/com/myvu/client/ai/pipeline/TextChunker.kt": {
+    "mtime": 1795619138.958313,
+    "seen": 1795633315.716625,
+    "ast_hash": "adf6b7a42244e7605ec695107d1f757a",
+    "semantic_hash": "adf6b7a42244e7605ec695107d1f757a"
+  },
+  "android-kotlin/app/src/main/java/com/myvu/client/ai/pipeline/TranscriptMerger.kt": {
+    "mtime": 1795619149.872271,
+    "seen": 1795633315.7166255,
+    "ast_hash": "68273a2ed4c167286db0760a29e76912",
+    "semantic_hash": "68273a2ed4c167286db0760a29e76912"
+  },
+  "android-kotlin/app/src/main/java/com/myvu/client/service/PassiveBleScanReceiver.kt": {
+    "mtime": 1795615373.6795702,
+    "seen": 1795633315.7167401,
+    "ast_hash": "4ce499b45b000791975da01a86235cdd",
+    "semantic_hash": "4ce499b45b000791975da01a86235cdd"
+  },
+  "android-kotlin/app/src/main/java/com/myvu/client/ui/common/DetailComposePanels.kt": {
+    "mtime": 1795621490.8174987,
+    "seen": 1795633315.7168088,
+    "ast_hash": "80ab657241a69be927cbd4191e370904",
+    "semantic_hash": "80ab657241a69be927cbd4191e370904"
+  },
+  "android-kotlin/app/src/main/java/com/myvu/client/ui/components/MyvuComponents.kt": {
+    "mtime": 1795619847.613396,
+    "seen": 1795633315.7168097,
+    "ast_hash": "f73e80900d42adc4c77447a724d57439",
+    "semantic_hash": "f73e80900d42adc4c77447a724d57439"
+  },
+  "android-kotlin/app/src/test/java/com/myvu/client/ai/ClaudeAndOpenAiToolCallingTest.kt": {
+    "mtime": 1795615948.2627745,
+    "seen": 1795633315.716847,
+    "ast_hash": "ad61279f2729a952b0ffad5cd1138a37",
+    "semantic_hash": "ad61279f2729a952b0ffad5cd1138a37"
+  },
+  "android-kotlin/app/src/test/java/com/myvu/client/ai/TranslationSessionTest.kt": {
+    "mtime": 1795621280.539321,
+    "seen": 1795633315.7168565,
+    "ast_hash": "9b9ef0558d7ede349810ff7be24a31bc",
+    "semantic_hash": "9b9ef0558d7ede349810ff7be24a31bc"
+  },
+  "android-kotlin/app/src/test/java/com/myvu/client/ai/pipeline/AudioChunkerTest.kt": {
+    "mtime": 1795621278.192783,
+    "seen": 1795633315.7168617,
+    "ast_hash": "1adca0c7b29364d75a16ac13865bff0c",
+    "semantic_hash": "1adca0c7b29364d75a16ac13865bff0c"
+  },
+  "android-kotlin/app/src/test/java/com/myvu/client/ai/pipeline/SmallModelTaskPipelineTest.kt": {
+    "mtime": 1795621276.5247571,
+    "seen": 1795633315.7168624,
+    "ast_hash": "eb9fa92fb5f9cff0cfd3712385367cfc",
+    "semantic_hash": "eb9fa92fb5f9cff0cfd3712385367cfc"
+  },
+  "android-kotlin/app/src/test/java/com/myvu/client/ai/pipeline/TextChunkerAndMergerTest.kt": {
+    "mtime": 1795621274.5497262,
+    "seen": 1795633315.7168632,
+    "ast_hash": "29dc0fc5bc3284dcab882bf31001e121",
+    "semantic_hash": "29dc0fc5bc3284dcab882bf31001e121"
+  },
+  "android-kotlin/app/src/test/java/com/myvu/client/core/ModernizationCoreTest.kt": {
+    "mtime": 1795615948.960371,
+    "seen": 1795633315.7168784,
+    "ast_hash": "e39cad4c2fdc4a725b8f03d643640447",
+    "semantic_hash": "e39cad4c2fdc4a725b8f03d643640447"
+  },
+  "android-kotlin/app/src/test/java/com/myvu/client/reminder/ReminderTimeParserTest.kt": {
+    "mtime": 1795621281.21083,
+    "seen": 1795633315.7168896,
+    "ast_hash": "22c8f24b735052ece7a473bb3d9028c3",
+    "semantic_hash": "22c8f24b735052ece7a473bb3d9028c3"
+  },
+  "android-kotlin/app/src/test/java/com/myvu/client/service/IdleResourceOptimizationTest.kt": {
+    "mtime": 1795617851.9274204,
+    "seen": 1795633315.716897,
+    "ast_hash": "dd4b772cd2812bb0b9e4f75e4620a6bc",
+    "semantic_hash": "dd4b772cd2812bb0b9e4f75e4620a6bc"
+  },
+  "android-kotlin/app/src/test/java/com/myvu/client/skills/SmartAgendaPlannerHandlerTest.kt": {
+    "mtime": 1795621293.7750256,
+    "seen": 1795633315.7169003,
+    "ast_hash": "693ee9c76bf5fb68dd9727800a625495",
+    "semantic_hash": "693ee9c76bf5fb68dd9727800a625495"
+  },
+  "android-kotlin/docs/superpowers/plans/2026-11-25-ui-ai-microtasks-unification.md": {
+    "mtime": 1795619032.8746727,
+    "seen": 1795633315.7169209,
+    "ast_hash": "76c23b00a180d294c30e210b7590601c",
+    "semantic_hash": "76c23b00a180d294c30e210b7590601c"
   }
 }

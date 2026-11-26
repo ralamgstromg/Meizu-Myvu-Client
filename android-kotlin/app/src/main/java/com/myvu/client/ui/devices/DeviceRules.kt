@@ -31,8 +31,8 @@ object DeviceRules {
 
     fun configureTarget(type: BluetoothDeviceType): ConfigureTarget = when (type) {
         BluetoothDeviceType.SMART_GLASSES -> ConfigureTarget.GLASSES
-        BluetoothDeviceType.HEADPHONES -> ConfigureTarget.HEADPHONES
-        BluetoothDeviceType.GENERIC -> ConfigureTarget.NONE
+        BluetoothDeviceType.HEADPHONES,
+        BluetoothDeviceType.GENERIC -> ConfigureTarget.HEADPHONES
     }
 
     /**

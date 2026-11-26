@@ -1,10 +1,12 @@
 package com.myvu.client.core
 
+import android.app.Application
 import android.content.Context
 import com.myvu.client.data.BluetoothDeviceEntity
 import com.myvu.client.data.BluetoothDeviceType
 import com.myvu.client.database.AppDatabase
 import com.myvu.client.service.BluetoothDeviceManager
+import com.myvu.client.service.MyvuService
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -15,6 +17,7 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.Shadows
 import org.robolectric.annotation.Config
 
 @RunWith(RobolectricTestRunner::class)
@@ -59,6 +62,17 @@ class TotalDisconnectHelperTest {
         TotalDisconnectHelper.performTotalDisconnect(context, showToast = false)
 
         assertEquals(false, Prefs.autoReconnectEnabled(context))
+    }
+
+    @Test
+    fun testTotalDisconnectDoesNotStartMyvuServiceWhenAlreadyStopped() {
+        val app = RuntimeEnvironment.getApplication() as Application
+        Shadows.shadowOf(app).clearStartedServices()
+        assertNull(MyvuService.activeConnection())
+
+        TotalDisconnectHelper.performTotalDisconnect(app, showToast = false)
+
+        assertNull(Shadows.shadowOf(app).nextStartedService)
     }
 
     @Test

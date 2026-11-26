@@ -22,13 +22,13 @@ interface BluetoothDeviceDao {
     @Query("SELECT * FROM bluetooth_devices WHERE isPrimary = 1 LIMIT 1")
     suspend fun getPrimaryDevice(): BluetoothDeviceEntity?
 
-    @Query("SELECT * FROM bluetooth_devices WHERE isConnected = 1 LIMIT 1")
+    @Query("SELECT * FROM bluetooth_devices WHERE isConnected = 1 ORDER BY isPrimary DESC, lastConnectedTime DESC LIMIT 1")
     suspend fun getActiveConnectedDevice(): BluetoothDeviceEntity?
 
-    @Query("SELECT * FROM bluetooth_devices WHERE isConnected = 1")
+    @Query("SELECT * FROM bluetooth_devices WHERE isConnected = 1 ORDER BY isPrimary DESC, lastConnectedTime DESC")
     suspend fun getConnectedDevices(): List<BluetoothDeviceEntity>
 
-    @Query("SELECT * FROM bluetooth_devices WHERE isConnected = 1 AND deviceType = :type LIMIT 1")
+    @Query("SELECT * FROM bluetooth_devices WHERE isConnected = 1 AND deviceType = :type ORDER BY isPrimary DESC, lastConnectedTime DESC LIMIT 1")
     suspend fun getConnectedDeviceByType(type: String): BluetoothDeviceEntity?
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -48,6 +48,9 @@ interface BluetoothDeviceDao {
 
     @Query("UPDATE bluetooth_devices SET isConnected = 0 WHERE macAddress != :activeMac")
     suspend fun markOthersDisconnected(activeMac: String)
+
+    @Query("UPDATE bluetooth_devices SET isConnected = 0 WHERE deviceType = 'SMART_GLASSES' AND macAddress != :activeMac")
+    suspend fun markGlassesDisconnectedExcept(activeMac: String)
 
     @Query("UPDATE bluetooth_devices SET isConnected = 0")
     suspend fun markAllDisconnected()

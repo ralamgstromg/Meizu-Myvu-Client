@@ -55,12 +55,16 @@ object TotalDisconnectHelper {
             }
         }
 
-        // 6. Stop MyvuService (GATT, RFCOMM, Relay, Audio Profiles, MediaSession, Foreground Notification)
+        // 6. Stop MyvuService without cold-instantiating it when it is not running
         try {
-            val stopIntent = Intent(context, MyvuService::class.java).setAction(MyvuService.ACTION_STOP)
-            context.startService(stopIntent)
+            if (MyvuService.activeConnection() != null) {
+                val stopIntent = Intent(context, MyvuService::class.java).setAction(MyvuService.ACTION_STOP)
+                context.startService(stopIntent)
+            } else {
+                context.stopService(Intent(context, MyvuService::class.java))
+            }
         } catch (e: Exception) {
-            LogBus.error("TotalDisconnectHelper: Error sending ACTION_STOP to MyvuService", e)
+            LogBus.error("TotalDisconnectHelper: Error stopping MyvuService", e)
         }
 
         if (showToast) {

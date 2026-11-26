@@ -45,6 +45,8 @@
         <intent>
             <action android:name="android.intent.action.MAIN" />
         </intent>
+        <package android:name="com.google.android.apps.bard" />
+        <package android:name="com.google.android.googlequicksearchbox" />
         <package android:name="com.whatsapp" />
         <package android:name="org.telegram.messenger" />
         <package android:name="com.microsoft.teams" />
@@ -72,6 +74,12 @@
         </intent>
         <intent>
             <action android:name="android.intent.action.SEARCH" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.VOICE_COMMAND" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.ASSIST" />
         </intent>
     </queries>
 
@@ -204,12 +212,8 @@
         <!-- Foreground & Background Services -->
         <service
             android:name=".service.MyvuService"
-            android:exported="true"
-            android:foregroundServiceType="connectedDevice|microphone">
-            <intent-filter>
-                <action android:name="android.intent.action.MEDIA_BUTTON" />
-            </intent-filter>
-        </service>
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice|microphone" />
 
         <service
             android:name=".service.MirrorNotificationListener"
@@ -263,7 +267,15 @@
             </intent-filter>
         </service>
 
-        <!-- Reminder Broadcast Receivers -->
+        <!-- Media Button & Reminder Broadcast Receivers -->
+        <receiver
+            android:name=".service.MediaButtonReceiver"
+            android:exported="true">
+            <intent-filter android:priority="2147483647">
+                <action android:name="android.intent.action.MEDIA_BUTTON" />
+            </intent-filter>
+        </receiver>
+
         <receiver
             android:name=".reminder.ReminderReceiver"
             android:exported="false" />

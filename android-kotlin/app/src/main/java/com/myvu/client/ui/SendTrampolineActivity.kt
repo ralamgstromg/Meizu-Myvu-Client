@@ -12,7 +12,7 @@ import com.myvu.client.core.LogBus
 
 /**
  * Completely isolated, transparent trampoline activity used to request keyguard dismissal
- * and launch messaging or phone control apps over the lock screen without pulling the MYVU UI.
+ * and launch messaging, voice assistant, or phone control apps over the lock screen without pulling the MYVU UI.
  */
 class SendTrampolineActivity : Activity() {
 
@@ -20,13 +20,23 @@ class SendTrampolineActivity : Activity() {
     private var hasLaunched = false
     private var dismissRequested = false
     private var cachedTargetIntent: Intent? = null
+    private var cachedFallbackIntent: Intent? = null
 
     companion object {
         const val EXTRA_TARGET_INTENT = "target_intent"
+        const val EXTRA_FALLBACK_INTENT = "fallback_intent"
 
-        fun launchWithKeyguardDismiss(context: Context, targetIntent: Intent) {
+        @JvmOverloads
+        fun launchWithKeyguardDismiss(
+            context: Context,
+            targetIntent: Intent,
+            fallbackIntent: Intent? = null
+        ) {
             val trampolineIntent = Intent(context, SendTrampolineActivity::class.java).apply {
                 putExtra(EXTRA_TARGET_INTENT, targetIntent)
+                if (fallbackIntent != null) {
+                    putExtra(EXTRA_FALLBACK_INTENT, fallbackIntent)
+                }
                 addFlags(
                     Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_MULTIPLE_TASK or
@@ -49,6 +59,13 @@ class SendTrampolineActivity : Activity() {
             intent.getParcelableExtra(EXTRA_TARGET_INTENT)
         }
 
+        @Suppress("DEPRECATION")
+        cachedFallbackIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            intent.getParcelableExtra(EXTRA_FALLBACK_INTENT, Intent::class.java)
+        } else {
+            intent.getParcelableExtra(EXTRA_FALLBACK_INTENT)
+        }
+
         if (cachedTargetIntent == null) {
             LogBus.warn("SendTrampolineActivity: targetIntent is null, finishing")
             finish()
@@ -58,8 +75,11 @@ class SendTrampolineActivity : Activity() {
         // Safety timeout to avoid leaving activity hanging
         handler.postDelayed({
             if (!isFinishing && !hasLaunched) {
-                LogBus.log("SendTrampolineActivity: Safety timeout (2.5s) reached, launching target intent directly")
-                cachedTargetIntent?.let { dispatchTarget(it) }
+                val target = cachedTargetIntent ?: return@postDelayed
+                val fallback = cachedFallbackIntent
+                val chosen = if (fallback != null && LockScreenHelper.isDeviceLocked(this)) fallback else target
+                LogBus.log("SendTrampolineActivity: Safety timeout (2.5s) reached, launching intent directly")
+                dispatchTarget(chosen)
             }
         }, 2500L)
     }
@@ -76,9 +96,14 @@ class SendTrampolineActivity : Activity() {
                     dispatchTarget(target)
                 },
                 onCancelledOrFailed = {
-                    // Do NOT wait 12s on cancel/fail! Launch immediately so target app is ready
-                    LogBus.log("SendTrampolineActivity: Keyguard dismissal cancelled/failed, launching target intent immediately")
-                    dispatchTarget(target)
+                    val fallback = cachedFallbackIntent
+                    if (fallback != null) {
+                        LogBus.log("SendTrampolineActivity: Keyguard requires unlock; launching lock-screen fallback intent")
+                        dispatchTarget(fallback)
+                    } else {
+                        LogBus.log("SendTrampolineActivity: Keyguard dismissal cancelled/failed, launching target intent immediately")
+                        dispatchTarget(target)
+                    }
                 }
             )
         }
@@ -95,7 +120,7 @@ class SendTrampolineActivity : Activity() {
                     LockScreenHelper.unlockKeyguard(
                         activity = this,
                         onDismissed = { dispatchTarget(target) },
-                        onCancelledOrFailed = { dispatchTarget(target) }
+                        onCancelledOrFailed = { dispatchTarget(cachedFallbackIntent ?: target) }
                     )
                 }
             }
@@ -111,8 +136,17 @@ class SendTrampolineActivity : Activity() {
             LogBus.log("SendTrampolineActivity: Target intent launched successfully")
         } catch (e: Exception) {
             LogBus.error("SendTrampolineActivity: Failed to launch target intent", e)
+            val fallback = cachedFallbackIntent
+            if (fallback != null && fallback !== targetIntent) {
+                runCatching {
+                    fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_NO_ANIMATION)
+                    startActivity(fallback)
+                    LogBus.log("SendTrampolineActivity: Launched fallback intent after primary failure")
+                }
+            }
         } finally {
             finish()
+            @Suppress("DEPRECATION")
             overridePendingTransition(0, 0)
         }
     }

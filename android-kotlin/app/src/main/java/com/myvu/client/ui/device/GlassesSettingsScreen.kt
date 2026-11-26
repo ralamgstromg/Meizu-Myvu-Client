@@ -76,8 +76,20 @@ fun GlassesSettingsContent(
             vm.edit { it.copy(voiceWakeup = v) }
         }
         RowDivider()
-        SwitchRow("Forzar audio SCO para Gemini", "Solo si Gemini no oye bien por las gafas", s.forceGeminiSco) { v ->
+        SwitchRow(
+            "Forzar audio Bluetooth (SCO / LE) para Gemini",
+            "Enruta el micrófono de las gafas o auriculares al hablar con Gemini",
+            s.forceGeminiSco
+        ) { v ->
             vm.edit { it.copy(forceGeminiSco = v) }
+        }
+        RowDivider()
+        SwitchRow(
+            "Mantener Gemini Live con pantalla apagada",
+            "No corta el audio Bluetooth si bloqueas o guardas el celular",
+            s.keepLiveAudioOnScreenOff
+        ) { v ->
+            vm.edit { it.copy(keepLiveAudioOnScreenOff = v) }
         }
     }
 

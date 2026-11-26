@@ -2,19 +2,25 @@ package com.myvu.client.app.feature
 
 import android.content.Context
 import android.content.Intent
-import android.media.AudioDeviceInfo
-import android.media.AudioManager
-import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
+import android.speech.RecognizerIntent
 import android.view.KeyEvent
+import com.myvu.client.audio.GeminiAudioRouter
+import com.myvu.client.audio.GeminiAudioSessionMode
+import com.myvu.client.core.LockScreenHelper
 import com.myvu.client.core.LogBus
 import com.myvu.client.core.Prefs
+import com.myvu.client.service.AutoSendAccessibilityService
+import com.myvu.client.service.BluetoothDeviceManager
+import com.myvu.client.ui.SendTrampolineActivity
+import com.myvu.client.ui.VoiceRecorderActivity
+import com.myvu.client.ui.chat.ChatActivity
 
 /**
- * Handles mapping, debounce, and dispatching of touch gestures and hardware triggers
- * received from the Meizu MYVU glasses to customizable actions.
+ * Handles mapping, debounce, multi-tap synthesis, and dispatching of touch gestures and
+ * hardware triggers received from the Meizu MYVU glasses to customizable actions.
  */
 object TouchGestureManager {
     const val ACTION_NONE: String = "none"
@@ -33,6 +39,9 @@ object TouchGestureManager {
     const val ACTION_ZEN_MODE: String = "zen_mode"
     const val ACTION_HUD_DASHBOARD: String = "hud_dashboard"
     const val ACTION_VOICE_AGENT_AURA: String = "voice_agent_aura"
+    const val ACTION_CREATE_AI_NOTE: String = "create_ai_note"
+    const val ACTION_DAILY_BRIEFING: String = "daily_briefing"
+    const val ACTION_READ_UNREAD_NOTIFICATIONS: String = "read_unread_notifications"
 
     fun interface ActionExecutor {
         fun executeAiAssistant(code: Int)
@@ -49,6 +58,9 @@ object TouchGestureManager {
         fun executeZenMode() { }
         fun executeHudDashboard() { executeNone() }
         fun executeVoiceAgentAura() { executeAiAssistant(3) }
+        fun executeCreateAiNote() { }
+        fun executeDailyBriefing() { }
+        fun executeReadUnreadNotifications() { }
         fun executeNone() { }
 
         /**
@@ -58,12 +70,20 @@ object TouchGestureManager {
         fun interceptGesture(gesture: GlassGesture): Boolean = false
     }
 
+    internal interface TapScheduler {
+        fun schedule(delayMs: Long, task: Runnable)
+        fun cancel(task: Runnable)
+    }
+
+    /** True when [t] is a valid hardware stamp truncated to whole seconds (no sub-second information). */
+    @JvmStatic
+    internal fun isWholeSecondStamp(t: Long): Boolean = t > 0L && t % 1000L == 0L
+
     private const val DEBOUNCE_MS = 200L
     private const val DOUBLE_TAP_MIN_INTERVAL_MS = 30L
     private const val DOUBLE_TAP_MAX_INTERVAL_MS = 1100L
     private const val TRIPLE_TAP_MAX_INTERVAL_MS = 1350L
-    private const val GEMINI_SCO_CAPTURE_WINDOW_MS = 8500L
-    private const val GEMINI_LIVE_MAX_SCO_DURATION_MS = 5 * 60 * 1000L // 5 minutes max safety window
+    internal const val MULTI_TAP_COMMIT_DELAY_MS = 350L
     const val PHYSICAL_BUTTON_SUPPRESSION_MS = 3000L
 
     @JvmStatic
@@ -78,60 +98,65 @@ object TouchGestureManager {
     private var lastTapTime = 0L
     private var lastTapEventTime = -1L
     private var accumulatedTapCount = 0
+    private var pendingTapRunnable: Runnable? = null
 
     @JvmField
     internal var timeProvider: () -> Long = { System.currentTimeMillis() }
 
-    private val audioHandler = Handler(Looper.getMainLooper())
-    private var scoReleaseRunnable: Runnable? = null
+    private val audioHandler by lazy { Handler(Looper.getMainLooper()) }
+
+    private val defaultTapScheduler = object : TapScheduler {
+        override fun schedule(delayMs: Long, task: Runnable) {
+            audioHandler.postDelayed(task, delayMs)
+        }
+
+        override fun cancel(task: Runnable) {
+            audioHandler.removeCallbacks(task)
+        }
+    }
+
+    @JvmField
+    internal var tapScheduler: TapScheduler = defaultTapScheduler
+
+    @JvmField
+    internal var tapCommitDelayMs: Long = MULTI_TAP_COMMIT_DELAY_MS
+
+    private fun cancelPendingTap() {
+        pendingTapRunnable?.let { runCatching { tapScheduler.cancel(it) } }
+        pendingTapRunnable = null
+    }
+
+    private fun resetTapAccumulator() {
+        cancelPendingTap()
+        accumulatedTapCount = 0
+        lastTapTime = 0L
+        lastTapEventTime = -1L
+    }
 
     @JvmStatic
     fun notifyPhysicalButtonPressed(context: Context?) {
         val now = timeProvider()
         lastPhysicalButtonTime = now
         lastTriggerTime = now
-        accumulatedTapCount = 0
-        lastTapTime = 0L
-        lastTapEventTime = -1L
+        resetTapAccumulator()
         LogBus.log("TouchGestureManager: Physical button press registered. Suppressing temple touch gestures for ${PHYSICAL_BUTTON_SUPPRESSION_MS}ms")
     }
 
     @JvmStatic
     fun releaseBluetoothSco(context: Context) {
         audioHandler.removeCallbacksAndMessages(null)
-        scoReleaseRunnable = null
-        try {
-            val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                am.clearCommunicationDevice()
-                if (am.mode != AudioManager.MODE_NORMAL) {
-                    am.mode = AudioManager.MODE_NORMAL
-                }
-            } else {
-                @Suppress("DEPRECATION")
-                if (am.isBluetoothScoOn) {
-                    am.stopBluetoothSco()
-                    am.isBluetoothScoOn = false
-                }
-                if (am.mode != AudioManager.MODE_NORMAL) {
-                    am.mode = AudioManager.MODE_NORMAL
-                }
-            }
-            LogBus.log("Released Bluetooth SCO audio routing -- restored A2DP media channel for Gemini reply")
-        } catch (e: Exception) {
-            LogBus.warn("Error releasing Bluetooth SCO: ${e.message}")
-        }
+        GeminiAudioRouter.stopSession(context, "legacy_release")
     }
 
     @JvmStatic
     fun resetDebounceForTesting() {
+        resetTapAccumulator()
         lastTriggerTime = 0L
-        lastTapTime = 0L
-        lastTapEventTime = -1L
         lastPhysicalButtonTime = 0L
         lastPhysicalKeyEventTime = 0L
-        accumulatedTapCount = 0
         timeProvider = { System.currentTimeMillis() }
+        tapScheduler = defaultTapScheduler
+        tapCommitDelayMs = MULTI_TAP_COMMIT_DELAY_MS
     }
 
     @JvmStatic
@@ -148,16 +173,36 @@ object TouchGestureManager {
                 GlassGesture.UNKNOWN -> GestureAction.NONE.id
             }
         }
+        val activeGlasses = runCatching {
+            BluetoothDeviceManager.getInstance(context).getActiveGlasses()
+        }.getOrNull()
+
         return when (gesture) {
-            GlassGesture.TAP -> Prefs.touchpadTapAction(context)
-            GlassGesture.DOUBLE_TAP -> Prefs.touchpadDoubleTapAction(context)
-            GlassGesture.TRIPLE_TAP -> Prefs.touchpadTripleTapAction(context)
-            GlassGesture.SWIPE_FORWARD -> Prefs.touchpadSwipeForwardAction(context)
-            GlassGesture.SWIPE_BACKWARD -> Prefs.touchpadSwipeBackwardAction(context)
-            GlassGesture.LONG_PRESS -> Prefs.touchpadLongPressAction(context)
+            GlassGesture.TAP -> activeGlasses?.tap1Action?.takeIf { it.isNotBlank() }
+                ?: Prefs.touchpadTapAction(context)
+            GlassGesture.DOUBLE_TAP -> activeGlasses?.tap2Action?.takeIf { it.isNotBlank() }
+                ?: Prefs.touchpadDoubleTapAction(context)
+            GlassGesture.TRIPLE_TAP -> activeGlasses?.tap3Action?.takeIf { it.isNotBlank() }
+                ?: Prefs.touchpadTripleTapAction(context)
+            GlassGesture.SWIPE_FORWARD -> activeGlasses?.swipeForwardAction?.takeIf { it.isNotBlank() }
+                ?: Prefs.touchpadSwipeForwardAction(context)
+            GlassGesture.SWIPE_BACKWARD -> activeGlasses?.swipeBackwardAction?.takeIf { it.isNotBlank() }
+                ?: Prefs.touchpadSwipeBackwardAction(context)
+            GlassGesture.LONG_PRESS -> activeGlasses?.longPressAction?.takeIf { it.isNotBlank() }
+                ?: Prefs.touchpadLongPressAction(context)
             GlassGesture.ACTION_BUTTON -> GestureAction.HUD_DASHBOARD.id
             GlassGesture.UNKNOWN -> GestureAction.NONE.id
         }
+    }
+
+    @JvmStatic
+    fun getActionButtonMapping(context: Context?): String {
+        if (context == null) return "VOICE_AI_FIXED"
+        val activeGlasses = runCatching {
+            BluetoothDeviceManager.getInstance(context).getActiveGlasses()
+        }.getOrNull()
+        return activeGlasses?.actionButtonAction?.takeIf { it.isNotBlank() }
+            ?: Prefs.glassesActionButtonAction(context)
     }
 
     @JvmStatic
@@ -195,9 +240,7 @@ object TouchGestureManager {
 
         // 2. Physical Action Button direct handling (codes 202, 230, 231, or ACTION_BUTTON)
         if (isPhysicalButton) {
-            accumulatedTapCount = 0
-            lastTapTime = 0L
-            lastTapEventTime = -1L
+            resetTapAccumulator()
             lastPhysicalButtonTime = now
             lastPhysicalKeyEventTime = now
             lastTriggerTime = now
@@ -207,12 +250,12 @@ object TouchGestureManager {
                 executor.executeHudDashboard()
             } else {
                 // rawCode 231 or Action Button Long Press
-                LogBus.log("Physical action button long press (code=$rawCode) -> executing action button mapping")
-                val actionBtnMapping = if (context != null) Prefs.glassesActionButtonAction(context) else "VOICE_AI_FIXED"
-                when (actionBtnMapping) {
-                    "LAUNCH_GEMINI" -> executor.executeGeminiAssistant()
-                    "LAUNCH_GEMINI_LIVE" -> executor.executeGeminiLive()
-                    "LAUNCH_PHONE_ASSISTANT" -> executor.executePhoneAssistant()
+                val actionBtnMapping = getActionButtonMapping(context)
+                LogBus.log("Physical action button long press (code=$rawCode) -> $actionBtnMapping")
+                when (GestureAction.fromId(actionBtnMapping)) {
+                    GestureAction.LAUNCH_GEMINI -> executor.executeGeminiAssistant()
+                    GestureAction.LAUNCH_GEMINI_LIVE -> executor.executeGeminiLive()
+                    GestureAction.LAUNCH_PHONE_ASSISTANT -> executor.executePhoneAssistant()
                     else -> executor.executeVoiceAgentAura()
                 }
             }
@@ -220,8 +263,8 @@ object TouchGestureManager {
         }
 
         // Software double-tap and triple-tap detection:
-        // Flyme XR glasses frequently send consecutive TAP events (code 210 / 200)
-        // across separate packets instead of hardware synthesizing DOUBLE_TAP (211) or TRIPLE_TAP.
+        // Flyme XR glasses frequently send consecutive TAP events (code 210 / 200 / 1)
+        // across separate packets instead of hardware synthesizing DOUBLE_TAP (211) or TRIPLE_TAP (3).
         if (gesture == GlassGesture.TAP) {
             val dtFromLastTap = if (lastTapEventTime > 0L && eventTime > 0L) {
                 Math.abs(eventTime - lastTapEventTime)
@@ -231,44 +274,97 @@ object TouchGestureManager {
                 Long.MAX_VALUE
             }
 
-            if (lastTapTime != 0L && dtFromLastTap < DOUBLE_TAP_MIN_INTERVAL_MS) {
-                // Electrical contact bounce: ignore without updating lastTapTime
+            // The glasses stamp events in whole seconds: two real taps 300ms apart usually share a stamp
+            // (dt == 0), so below-30ms only means "bounce" when the stamps carry sub-second precision.
+            val coarseStamps = isWholeSecondStamp(eventTime) && isWholeSecondStamp(lastTapEventTime)
+            if (lastTapTime != 0L && !coarseStamps && dtFromLastTap < DOUBLE_TAP_MIN_INTERVAL_MS) {
+                // Electrical contact bounce: ignore without disturbing pending tap timer
                 LogBus.trace("Contact bounce tap ignored (${dtFromLastTap}ms < ${DOUBLE_TAP_MIN_INTERVAL_MS}ms)")
                 return
             }
 
+            val doubleTapActionId = getRawActionIdForGesture(context, GlassGesture.DOUBLE_TAP)
+            val doubleTapAction = GestureAction.fromId(doubleTapActionId)
+            val tripleTapActionId = getRawActionIdForGesture(context, GlassGesture.TRIPLE_TAP)
+            val tripleTapAction = GestureAction.fromId(tripleTapActionId)
+            val hasDouble = doubleTapAction != GestureAction.NONE
+            val hasTriple = tripleTapAction != GestureAction.NONE
+
             if (accumulatedTapCount == 2 && dtFromLastTap <= TRIPLE_TAP_MAX_INTERVAL_MS) {
-                val tripleTapActionId = getRawActionIdForGesture(context, GlassGesture.TRIPLE_TAP)
-                val tripleTapAction = GestureAction.fromId(tripleTapActionId)
-                accumulatedTapCount = 0
-                lastTapTime = 0L
-                lastTapEventTime = -1L
-                if (tripleTapAction != GestureAction.NONE) {
+                resetTapAccumulator()
+                if (hasTriple) {
                     LogBus.log("Software synthesized TRIPLE_TAP from 3 consecutive TAPs (${dtFromLastTap}ms apart)")
                     dispatchAction(context, GlassGesture.TRIPLE_TAP, rawCode, tripleTapActionId, tripleTapAction, executor, now)
-                    return
+                } else {
+                    LogBus.trace("3 consecutive TAPs ignored -- TRIPLE_TAP mapped to NONE")
+                    executor.executeNone()
                 }
+                return
             } else if (accumulatedTapCount == 1 && dtFromLastTap <= DOUBLE_TAP_MAX_INTERVAL_MS) {
-                val doubleTapActionId = getRawActionIdForGesture(context, GlassGesture.DOUBLE_TAP)
-                val doubleTapAction = GestureAction.fromId(doubleTapActionId)
+                cancelPendingTap()
                 accumulatedTapCount = 2
                 lastTapTime = now
                 lastTapEventTime = eventTime
-                if (doubleTapAction != GestureAction.NONE) {
-                    LogBus.log("Software synthesized DOUBLE_TAP from 2 consecutive TAPs (${dtFromLastTap}ms apart)")
-                    dispatchAction(context, GlassGesture.DOUBLE_TAP, rawCode, doubleTapActionId, doubleTapAction, executor, now)
+
+                if (!hasTriple) {
+                    accumulatedTapCount = 0
+                    lastTapTime = 0L
+                    lastTapEventTime = -1L
+                    if (hasDouble) {
+                        LogBus.log("Software synthesized DOUBLE_TAP from 2 consecutive TAPs (${dtFromLastTap}ms apart)")
+                        dispatchAction(context, GlassGesture.DOUBLE_TAP, rawCode, doubleTapActionId, doubleTapAction, executor, now)
+                    } else {
+                        executor.executeNone()
+                    }
                     return
                 }
-            } else {
+
+                // Wait briefly so a 3rd tap can promote this sequence to TRIPLE_TAP without firing DOUBLE_TAP prematurely.
+                val task = Runnable {
+                    pendingTapRunnable = null
+                    accumulatedTapCount = 0
+                    lastTapTime = 0L
+                    lastTapEventTime = -1L
+                    if (hasDouble) {
+                        LogBus.log("Committed software DOUBLE_TAP after multi-tap window")
+                        dispatchAction(context, GlassGesture.DOUBLE_TAP, rawCode, doubleTapActionId, doubleTapAction, executor, timeProvider())
+                    } else {
+                        executor.executeNone()
+                    }
+                }
+                pendingTapRunnable = task
+                tapScheduler.schedule(tapCommitDelayMs, task)
+                return
+            } else if (hasDouble || hasTriple) {
+                cancelPendingTap()
                 accumulatedTapCount = 1
                 lastTapTime = now
                 lastTapEventTime = eventTime
+
+                val tapActionId = getRawActionIdForGesture(context, GlassGesture.TAP)
+                val tapAction = GestureAction.fromId(tapActionId)
+                val task = Runnable {
+                    pendingTapRunnable = null
+                    accumulatedTapCount = 0
+                    lastTapTime = 0L
+                    lastTapEventTime = -1L
+                    val commitTime = timeProvider()
+                    if (tapAction == GestureAction.NONE || tapAction == GestureAction.HUD_DASHBOARD) {
+                        LogBus.log("Touchpad gesture committed ($gesture, code=$rawCode) -> Action: ${tapAction.id}")
+                        if (tapAction == GestureAction.HUD_DASHBOARD) executor.executeHudDashboard() else executor.executeNone()
+                    } else if (commitTime - lastTriggerTime >= DEBOUNCE_MS) {
+                        dispatchAction(context, GlassGesture.TAP, rawCode, tapActionId, tapAction, executor, commitTime)
+                    }
+                }
+                pendingTapRunnable = task
+                tapScheduler.schedule(tapCommitDelayMs, task)
+                return
+            } else {
+                resetTapAccumulator()
             }
         } else {
             // Any non-TAP gesture resets software multi-tap accumulator
-            accumulatedTapCount = 0
-            lastTapTime = 0L
-            lastTapEventTime = -1L
+            resetTapAccumulator()
         }
 
         val rawActionId = getRawActionIdForGesture(context, gesture)
@@ -328,6 +424,9 @@ object TouchGestureManager {
             GestureAction.LAUNCH_GEMINI -> executor.executeGeminiAssistant()
             GestureAction.LAUNCH_GEMINI_LIVE -> executor.executeGeminiLive()
             GestureAction.LAUNCH_PHONE_ASSISTANT -> executor.executePhoneAssistant()
+            GestureAction.CREATE_AI_NOTE -> executor.executeCreateAiNote()
+            GestureAction.DAILY_BRIEFING -> executor.executeDailyBriefing()
+            GestureAction.READ_UNREAD_NOTIFICATIONS -> executor.executeReadUnreadNotifications()
             GestureAction.LAUNCH_APP -> {
                 val pkg = GestureAction.getAppPackage(rawActionId)
                 if (!pkg.isNullOrEmpty()) {
@@ -354,190 +453,176 @@ object TouchGestureManager {
         handleGesture(context, gesture, code, executor, eventTime)
     }
 
+    @JvmStatic
+    fun launchAuraVoiceChat(context: Context?) {
+        if (context == null) return
+        val appContext = context.applicationContext
+        val isLocked = LockScreenHelper.isDeviceLocked(appContext)
+        runCatching {
+            LockScreenHelper.wakeUpScreen(appContext, "MYVU:AuraVoiceChat", 20000L)
+        }
+        val intent = Intent(appContext, ChatActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            putExtra(ChatActivity.EXTRA_AUTO_START_STT, true)
+        }
+        try {
+            if (isLocked) {
+                SendTrampolineActivity.launchWithKeyguardDismiss(appContext, intent)
+            } else {
+                appContext.startActivity(intent)
+            }
+        } catch (e: Exception) {
+            LogBus.warn("Could not launch ChatActivity: ${e.message}")
+        }
+    }
+
+    @JvmStatic
+    fun launchAiNoteRecorder(context: Context?) {
+        if (context == null) return
+        val appContext = context.applicationContext
+        val isLocked = LockScreenHelper.isDeviceLocked(appContext)
+        runCatching {
+            LockScreenHelper.wakeUpScreen(appContext, "MYVU:CreateAiNote", 20000L)
+        }
+        val intent = Intent(appContext, VoiceRecorderActivity::class.java).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            putExtra("AUTO_START_RECORDING", true)
+        }
+        try {
+            if (isLocked) {
+                SendTrampolineActivity.launchWithKeyguardDismiss(appContext, intent)
+            } else {
+                appContext.startActivity(intent)
+            }
+        } catch (e: Exception) {
+            LogBus.warn("Could not launch VoiceRecorderActivity: ${e.message}")
+        }
+    }
+
     /**
-     * Wakes up the phone screen, unlocks keyguard, connects Bluetooth SCO microphone from glasses,
-     * and triggers Gemini in active hands-free voice command mode or Gemini Live continuous conversation.
+     * Wakes up the phone screen, connects Bluetooth SCO / LE Audio microphone from the active
+     * Bluetooth device, and launches Gemini Voice listening or continuous Gemini Live.
+     *
+     * Repeating a Gemini Live trigger while a Live session is active cleanly releases the
+     * Bluetooth audio session (toggle stop).
      */
     @JvmStatic
     @JvmOverloads
     fun launchGeminiAssistant(context: Context?, isLive: Boolean = false) {
         if (context == null) return
         val appContext = context.applicationContext
-        val isLocked = com.myvu.client.core.LockScreenHelper.isDeviceLocked(appContext)
 
-        // 1. Wake up phone screen with bright wakelock
+        if (isLive && GeminiAudioRouter.isLiveSessionActive()) {
+            LogBus.log("TouchGestureManager -> Gemini Live already active; stopping Bluetooth audio session (toggle)")
+            GeminiAudioRouter.stopSession(appContext, "gesture_toggle")
+            return
+        }
+
+        val isLocked = LockScreenHelper.isDeviceLocked(appContext)
+
+        // 1. Wake up screen (do not schedule aggressive 60s re-lock during continuous Live setup)
         try {
-            com.myvu.client.core.LockScreenHelper.wakeUpScreen(
+            LockScreenHelper.wakeUpScreen(
                 appContext,
                 "MYVU:GeminiVoiceAssistant",
-                if (isLive) 60000L else 15000L
+                if (isLive) 60000L else 15000L,
+                autoReLock = !isLive
             )
         } catch (e: Exception) {
             LogBus.warn("LockScreen wakeUp error: ${e.message}")
         }
 
-        // 2. Trigger Accessibility Service for Gemini Live or Gemini Voice Dictation/Mic auto-click
+        // 2. Resolve active Bluetooth device and wait briefly for SCO / LE Headset readiness before opening Gemini UI
+        val preferredBtDevice = runCatching {
+            BluetoothDeviceManager.getInstance(appContext).getPreferredAudioTarget()
+        }.getOrNull()
+
+        val mode = if (isLive) GeminiAudioSessionMode.LIVE_CONTINUOUS else GeminiAudioSessionMode.VOICE_TURN
+        GeminiAudioRouter.startSession(appContext, mode, preferredBtDevice) {
+            launchGeminiTargetUi(appContext, isLive, isLocked)
+        }
+    }
+
+    internal fun launchGeminiTargetUi(appContext: Context, isLive: Boolean, isLocked: Boolean) {
+        // Trigger Accessibility auto-clicker for Gemini Live or Voice Mic
         if (isLive) {
-            com.myvu.client.service.AutoSendAccessibilityService.triggerGeminiLiveAutoStart(
-                isDeviceLocked = isLocked
-            )
+            AutoSendAccessibilityService.triggerGeminiLiveAutoStart(isDeviceLocked = isLocked)
         } else {
-            com.myvu.client.service.AutoSendAccessibilityService.triggerGeminiVoiceAutoStart(
-                isDeviceLocked = isLocked
-            )
+            AutoSendAccessibilityService.triggerGeminiVoiceAutoStart(isDeviceLocked = isLocked)
         }
 
-        // 3. Route Bluetooth SCO microphone only if explicitly enabled in preferences
-        val forceSco = com.myvu.client.core.Prefs.isGeminiForceScoEnabled(appContext)
-        val am = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-        if (forceSco && am != null) {
-            try {
-                // Cancel previous release timer if user triggered again
-                scoReleaseRunnable?.let { audioHandler.removeCallbacks(it) }
-
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                    val btScoDevice = am.availableCommunicationDevices.firstOrNull {
-                        it.type == AudioDeviceInfo.TYPE_BLUETOOTH_SCO
-                    }
-                    if (btScoDevice != null) {
-                        am.mode = AudioManager.MODE_IN_COMMUNICATION
-                        am.setCommunicationDevice(btScoDevice)
-                        LogBus.log("Set communication device to Bluetooth SCO (${btScoDevice.productName}) for Gemini (isLive=$isLive)")
-                    } else {
-                        LogBus.log("No Bluetooth SCO communication device available for Gemini; keeping system default")
-                    }
-                } else {
-                    @Suppress("DEPRECATION")
-                    if (!am.isBluetoothScoOn) {
-                        if (am.mode != AudioManager.MODE_NORMAL) {
-                            am.mode = AudioManager.MODE_NORMAL
-                        }
-                        am.startBluetoothSco()
-                        am.isBluetoothScoOn = true
-                        LogBus.log("Started legacy Bluetooth SCO for Gemini (isLive=$isLive)")
-                    }
-                }
-
-                // If isLive is true: Keep communication device active continuously so entire conversation uses glasses mic!
-                // If isLive is false: Give user 8.5s capture window to ask question, then restore A2DP media channel for Gemini's voice reply.
-                if (!isLive) {
-                    val release = Runnable {
-                        releaseBluetoothSco(appContext)
-                    }
-                    scoReleaseRunnable = release
-                    audioHandler.postDelayed(release, GEMINI_SCO_CAPTURE_WINDOW_MS)
-                } else {
-                    LogBus.log("Gemini Live active: Bluetooth SCO communication channel active (safety watchdog 5m)")
-                    val safetyRelease = Runnable {
-                        LogBus.log("Gemini Live: Safety timeout reached (5m); releasing Bluetooth SCO channel to preserve battery")
-                        releaseBluetoothSco(appContext)
-                    }
-                    scoReleaseRunnable = safetyRelease
-                    audioHandler.postDelayed(safetyRelease, GEMINI_LIVE_MAX_SCO_DURATION_MS)
-                }
-            } catch (e: Exception) {
-                LogBus.warn("Could not route Bluetooth SCO for Gemini: ${e.message}")
-            }
-        } else {
-            LogBus.log("Using native system Bluetooth routing for Gemini (SCO force disabled, preserving SPP stability)")
-        }
-
-        // 4. If isLive: First invoke Phone Assistant via media key & voice command (proven to open overlay & mic instantly)
-        if (isLive) {
-            try {
-                if (am != null) {
-                    val now = SystemClock.uptimeMillis()
-                    val down = KeyEvent(now, now, KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_VOICE_ASSIST, 0)
-                    val up = KeyEvent(now, now, KeyEvent.ACTION_UP, KeyEvent.KEYCODE_VOICE_ASSIST, 0)
-                    am.dispatchMediaKeyEvent(down)
-                    am.dispatchMediaKeyEvent(up)
-                    LogBus.log("Dispatched KEYCODE_VOICE_ASSIST for Gemini Live (Phone Assistant overlay trigger)")
-                }
-            } catch (e: Exception) {
-                LogBus.warn("Could not dispatch KEYCODE_VOICE_ASSIST for Gemini Live: ${e.message}")
-            }
-
-            try {
-                val voiceIntent = Intent(Intent.ACTION_VOICE_COMMAND).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-                }
-                if (voiceIntent.resolveActivity(appContext.packageManager) != null) {
-                    com.myvu.client.ui.SendTrampolineActivity.launchWithKeyguardDismiss(appContext, voiceIntent)
-                    LogBus.log("Launched ACTION_VOICE_COMMAND for Gemini Live")
-                    return
-                }
-            } catch (e: Exception) {
-                LogBus.warn("Could not launch ACTION_VOICE_COMMAND for Gemini Live: ${e.message}")
-            }
-        }
-
-        // 5. Primary: Launch Gemini App (com.google.android.apps.bard) directly over keyguard
-        try {
-            val bardLaunchIntent = appContext.packageManager.getLaunchIntentForPackage("com.google.android.apps.bard")
-            if (bardLaunchIntent != null) {
-                bardLaunchIntent.addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK or
+        val fallbackIntent = resolveAssistantFallbackIntent(appContext)
+        val bardLaunchIntent = runCatching {
+            appContext.packageManager.getLaunchIntentForPackage(GEMINI_PACKAGE)
+        }.getOrNull()?.apply {
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
                     Intent.FLAG_ACTIVITY_CLEAR_TOP or
                     Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED
-                )
-                com.myvu.client.ui.SendTrampolineActivity.launchWithKeyguardDismiss(appContext, bardLaunchIntent)
-                LogBus.log("Launched Gemini app (com.google.android.apps.bard) via SendTrampolineActivity (isLive=$isLive)")
-                return
-            }
-        } catch (e: Exception) {
-            LogBus.warn("Could not launch com.google.android.apps.bard: ${e.message}")
+            )
         }
 
-        // 6. Fallback: System Assist intent (triggers Gemini assistant overlay if set as default assistant)
-        try {
-            val assistIntent = Intent(Intent.ACTION_ASSIST).apply {
+        if (bardLaunchIntent != null) {
+            try {
+                if (isLocked) {
+                    SendTrampolineActivity.launchWithKeyguardDismiss(
+                        appContext,
+                        bardLaunchIntent,
+                        fallbackIntent = fallbackIntent
+                    )
+                    LogBus.log("Launched Gemini app (locked flow, isLive=$isLive) via SendTrampolineActivity")
+                } else {
+                    appContext.startActivity(bardLaunchIntent)
+                    LogBus.log("Launched Gemini app directly (unlocked flow, isLive=$isLive)")
+                }
+                return
+            } catch (e: Exception) {
+                LogBus.warn("Could not launch $GEMINI_PACKAGE: ${e.message}")
+            }
+        }
+
+        if (fallbackIntent != null) {
+            try {
+                if (isLocked) {
+                    SendTrampolineActivity.launchWithKeyguardDismiss(appContext, fallbackIntent)
+                } else {
+                    appContext.startActivity(fallbackIntent)
+                }
+                LogBus.log("Launched Gemini assistant fallback (${fallbackIntent.action}, isLive=$isLive)")
+            } catch (e: Exception) {
+                LogBus.warn("Could not launch assistant fallback: ${e.message}")
+            }
+        } else {
+            LogBus.warn("No Gemini app or system voice assistant intent could be resolved")
+        }
+    }
+
+    private fun resolveAssistantFallbackIntent(appContext: Context): Intent? {
+        val pm = appContext.packageManager
+        val candidates = listOf(
+            Intent(Intent.ACTION_VOICE_COMMAND).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            }
-            if (assistIntent.resolveActivity(appContext.packageManager) != null) {
-                com.myvu.client.ui.SendTrampolineActivity.launchWithKeyguardDismiss(appContext, assistIntent)
-                LogBus.log("Launched assistant via ACTION_ASSIST (fallback)")
-                return
-            }
-        } catch (e: Exception) {
-            LogBus.warn("Could not launch ACTION_ASSIST: ${e.message}")
-        }
-
-        // 6. Fallback: Hands-Free Voice Search over keyguard
-        try {
-            val voiceSearchIntent = Intent(android.speech.RecognizerIntent.ACTION_VOICE_SEARCH_HANDS_FREE).apply {
-                putExtra(android.speech.RecognizerIntent.EXTRA_SECURE, true)
+            },
+            Intent(Intent.ACTION_ASSIST).apply {
+                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            },
+            Intent(RecognizerIntent.ACTION_VOICE_SEARCH_HANDS_FREE).apply {
+                putExtra(RecognizerIntent.EXTRA_SECURE, true)
                 putExtra("android.speech.extras.SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS", 2500L)
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             }
-            if (voiceSearchIntent.resolveActivity(appContext.packageManager) != null) {
-                com.myvu.client.ui.SendTrampolineActivity.launchWithKeyguardDismiss(appContext, voiceSearchIntent)
-                LogBus.log("Launched hands-free search via SendTrampolineActivity (fallback)")
-                return
-            }
-        } catch (e: Exception) {
-            LogBus.warn("Could not launch ACTION_VOICE_SEARCH_HANDS_FREE: ${e.message}")
-        }
-
-        // 7. Generic ACTION_VOICE_COMMAND fallback only if Gemini is not installed
-        try {
-            val genericVoiceIntent = Intent(Intent.ACTION_VOICE_COMMAND).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
-            }
-            if (genericVoiceIntent.resolveActivity(appContext.packageManager) != null) {
-                com.myvu.client.ui.SendTrampolineActivity.launchWithKeyguardDismiss(appContext, genericVoiceIntent)
-                LogBus.log("Launched generic ACTION_VOICE_COMMAND (fallback)")
-            }
-        } catch (e: Exception) {
-            LogBus.warn("Could not launch generic ACTION_VOICE_COMMAND: ${e.message}")
-        }
+        )
+        return candidates.firstOrNull { it.resolveActivity(pm) != null }
     }
+
+    private const val GEMINI_PACKAGE = "com.google.android.apps.bard"
 
     @JvmStatic
     fun launchPhoneAssistant(context: Context?) {
         if (context == null) return
         val appContext = context.applicationContext
         try {
-            com.myvu.client.core.LockScreenHelper.wakeUpScreen(
+            LockScreenHelper.wakeUpScreen(
                 appContext,
                 "MYVU:PhoneVoiceAssistant",
                 15000L
@@ -546,7 +631,7 @@ object TouchGestureManager {
             LogBus.warn("Could not wake up screen for phone assistant: ${e.message}")
         }
 
-        val am = appContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+        val am = appContext.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
         try {
             if (am != null) {
                 val now = SystemClock.uptimeMillis()
@@ -565,7 +650,7 @@ object TouchGestureManager {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             }
             if (voiceIntent.resolveActivity(appContext.packageManager) != null) {
-                com.myvu.client.ui.SendTrampolineActivity.launchWithKeyguardDismiss(appContext, voiceIntent)
+                SendTrampolineActivity.launchWithKeyguardDismiss(appContext, voiceIntent)
                 LogBus.log("Launched Phone Assistant via ACTION_VOICE_COMMAND")
                 return
             }
@@ -578,7 +663,7 @@ object TouchGestureManager {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP)
             }
             if (assistIntent.resolveActivity(appContext.packageManager) != null) {
-                com.myvu.client.ui.SendTrampolineActivity.launchWithKeyguardDismiss(appContext, assistIntent)
+                SendTrampolineActivity.launchWithKeyguardDismiss(appContext, assistIntent)
                 LogBus.log("Launched Phone Assistant via ACTION_ASSIST")
             }
         } catch (e: Exception) {
@@ -591,7 +676,7 @@ object TouchGestureManager {
         if (context == null || packageName.isBlank()) return
         val appContext = context.applicationContext
         try {
-            com.myvu.client.core.LockScreenHelper.wakeUpScreen(
+            LockScreenHelper.wakeUpScreen(
                 appContext,
                 "MYVU:LaunchApp:$packageName",
                 10000L
@@ -599,7 +684,7 @@ object TouchGestureManager {
             val launchIntent = appContext.packageManager.getLaunchIntentForPackage(packageName)
             if (launchIntent != null) {
                 launchIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED)
-                com.myvu.client.ui.SendTrampolineActivity.launchWithKeyguardDismiss(appContext, launchIntent)
+                SendTrampolineActivity.launchWithKeyguardDismiss(appContext, launchIntent)
                 LogBus.log("Launched app via SendTrampolineActivity: $packageName")
             } else {
                 LogBus.warn("No launch intent found for package: $packageName")
@@ -613,7 +698,7 @@ object TouchGestureManager {
     fun sendMediaKey(context: Context?, keyCode: Int) {
         if (context == null) return
         try {
-            val am = context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+            val am = context.applicationContext.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
             if (am != null) {
                 val now = SystemClock.uptimeMillis()
                 val down = KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0)

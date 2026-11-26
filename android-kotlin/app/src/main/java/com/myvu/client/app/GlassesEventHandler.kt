@@ -2,16 +2,22 @@ package com.myvu.client.app
 
 import android.content.Context
 import android.view.KeyEvent
+import com.myvu.client.ai.AiResponseMode
+import com.myvu.client.ai.DailyBriefingService
 import com.myvu.client.ai.HudAnswerPager
+import com.myvu.client.ai.HudSummary
 import com.myvu.client.ai.SensitiveActionGate
+import com.myvu.client.app.feature.GestureAction
 import com.myvu.client.app.feature.GlassGesture
 import com.myvu.client.app.feature.Notifications
 import com.myvu.client.app.feature.SystemSettings
 import com.myvu.client.app.feature.Teleprompter
 import com.myvu.client.app.feature.TouchGestureManager
 import com.myvu.client.core.LogBus
-import com.myvu.client.core.errors.attempt
 import com.myvu.client.core.Prefs
+import com.myvu.client.core.TextToSpeechHelper
+import com.myvu.client.core.errors.attempt
+import com.myvu.client.service.MirrorNotificationListener
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -75,16 +81,23 @@ class GlassesEventHandler(
             // nothing and timed out with "0 packets in" -- so treat the
             // press like the glasses asking for the relay back.
             delegate.wakeRelay()
-            val actionBtnMapping = if (ctx != null) Prefs.glassesActionButtonAction(ctx) else "VOICE_AI_FIXED"
-            if (code == 3 && actionBtnMapping == "LAUNCH_GEMINI") {
-                if (ctx != null) TouchGestureManager.launchGeminiAssistant(ctx, isLive = false)
-                return@setAiTriggerListener
-            } else if (code == 3 && actionBtnMapping == "LAUNCH_GEMINI_LIVE") {
-                if (ctx != null) TouchGestureManager.launchGeminiAssistant(ctx, isLive = true)
-                return@setAiTriggerListener
-            } else if (code == 3 && actionBtnMapping == "LAUNCH_PHONE_ASSISTANT") {
-                if (ctx != null) TouchGestureManager.launchPhoneAssistant(ctx)
-                return@setAiTriggerListener
+            val actionBtnMapping = TouchGestureManager.getActionButtonMapping(ctx)
+            if (code == 3) {
+                when (GestureAction.fromId(actionBtnMapping)) {
+                    GestureAction.LAUNCH_GEMINI -> {
+                        if (ctx != null) TouchGestureManager.launchGeminiAssistant(ctx, isLive = false)
+                        return@setAiTriggerListener
+                    }
+                    GestureAction.LAUNCH_GEMINI_LIVE -> {
+                        if (ctx != null) TouchGestureManager.launchGeminiAssistant(ctx, isLive = true)
+                        return@setAiTriggerListener
+                    }
+                    GestureAction.LAUNCH_PHONE_ASSISTANT -> {
+                        if (ctx != null) TouchGestureManager.launchPhoneAssistant(ctx)
+                        return@setAiTriggerListener
+                    }
+                    else -> Unit
+                }
             }
 
             delegate.triggerAi(code)
@@ -177,6 +190,36 @@ class GlassesEventHandler(
 
             override fun executeVoiceAgentAura() {
                 delegate.triggerAi(3)
+            }
+
+            override fun executeCreateAiNote() {
+                val ctx = this@GlassesEventHandler.context
+                if (ctx != null) {
+                    TouchGestureManager.launchAiNoteRecorder(ctx)
+                }
+                showOnHud("Grabando nota de voz con IA...")
+            }
+
+            override fun executeDailyBriefing() {
+                val ctx = this@GlassesEventHandler.context ?: return
+                showOnHud("Generando resumen del día...")
+                scope.launch {
+                    val spoken = DailyBriefingService.generateBriefingText(ctx)
+                    val hud = DailyBriefingService.generateHudBriefing(ctx)
+                    showOnHud(hud)
+                    if (AiResponseMode.fromId(Prefs.aiResponseMode(ctx)) != AiResponseMode.VISUAL_ONLY) {
+                        TextToSpeechHelper.speak(spoken, context = ctx)
+                    }
+                }
+            }
+
+            override fun executeReadUnreadNotifications() {
+                val ctx = this@GlassesEventHandler.context ?: return
+                scope.launch {
+                    val summary = MirrorNotificationListener.getUnreadSummary(null)
+                    showOnHud(HudSummary.condense(summary))
+                    TextToSpeechHelper.speak(summary, context = ctx)
+                }
             }
 
             override fun executeGeminiAssistant() {

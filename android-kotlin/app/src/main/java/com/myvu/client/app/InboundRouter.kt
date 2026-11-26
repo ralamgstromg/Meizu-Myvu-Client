@@ -528,7 +528,11 @@ class InboundRouter(private val sender: Sender) {
                 existing.gesture == item.gesture &&
                         (existing.sender == 0 || item.sender == 0 || existing.sender == item.sender) &&
                         existing.eventTime != -1L && item.eventTime != -1L &&
-                        Math.abs(existing.eventTime - item.eventTime) <= 50L
+                        Math.abs(existing.eventTime - item.eventTime) <= 50L &&
+                        // Whole-second stamps cannot tell a bounce from a real repeated tap: keep same-code repeats.
+                        !(existing.actionValue == item.actionValue &&
+                            TouchGestureManager.isWholeSecondStamp(existing.eventTime) &&
+                            TouchGestureManager.isWholeSecondStamp(item.eventTime))
             }
             if (!isDuplicateBounce) {
                 deduplicated.add(item)
@@ -586,6 +590,9 @@ class InboundRouter(private val sender: Sender) {
 
         // 4. Synthesize TRIPLE_TAP or DOUBLE_TAP if the batch contains rapid consecutive TAPs
         val synthesized = ArrayList<ParsedGesture>()
+        // Whole-second stamps give dt == 0 for real taps in the same second; only sub-second stamps can show a bounce.
+        fun minTapGapMs(a: ParsedGesture, b: ParsedGesture): Long =
+            if (TouchGestureManager.isWholeSecondStamp(a.eventTime) && TouchGestureManager.isWholeSecondStamp(b.eventTime)) 0L else 30L
         var i = 0
         while (i < noSwipes.size) {
             val current = noSwipes[i]
@@ -596,7 +603,7 @@ class InboundRouter(private val sender: Sender) {
                     val tap3 = noSwipes[i + 2]
                     val dt1 = if (current.eventTime != -1L && tap2.eventTime != -1L) Math.abs(tap2.eventTime - current.eventTime) else 200L
                     val dt2 = if (tap2.eventTime != -1L && tap3.eventTime != -1L) Math.abs(tap3.eventTime - tap2.eventTime) else 200L
-                    if (dt1 in 180L..500L && dt2 in 180L..500L) {
+                    if (dt1 in minTapGapMs(current, tap2)..1100L && dt2 in minTapGapMs(tap2, tap3)..1350L) {
                         LogBus.log("Synthesized TRIPLE_TAP from batch containing 3 TAPs (${dt1}ms, ${dt2}ms apart)")
                         synthesized.add(
                             ParsedGesture(
@@ -619,7 +626,7 @@ class InboundRouter(private val sender: Sender) {
                     } else {
                         250L
                     }
-                    if (dt in 180L..500L) {
+                    if (dt in minTapGapMs(current, next)..1100L) {
                         LogBus.log("Synthesized DOUBLE_TAP from batch containing 2 TAPs (${dt}ms apart, sender=${current.sender})")
                         synthesized.add(
                             ParsedGesture(
