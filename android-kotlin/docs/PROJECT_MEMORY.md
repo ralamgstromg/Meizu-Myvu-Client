@@ -2778,3 +2778,49 @@ Plan aprobado: `docs/superpowers/plans/2026-10-17-battery-devices-notification-d
 - Causa 1: `getUnreadSummary` filtraba con `!pkg.contains("android")`, lo que ocultaba Gmail, Google Mensajes y todo `com.google.android.*` → "No tienes notificaciones pendientes por leer." Ahora usa `matchesSummaryCategory` con la lista de bloqueo (`Prefs.blockedPackages`).
 - Causa 2: la petición TTS de las gafas (`caller=com.tts.notification`) sin notificación registrada (`lastSpokenNotification` es solo memoria y se pierde al reiniciar el proceso) hacía hablar "No hay notificaciones recientes para leer." Ahora se queda en silencio y lo registra.
 - Pruebas: `NotificationSummaryCategoryTest` (sin ejecutar: sin Android SDK). El log de 17:14 no incluía ninguna petición `com.tts.notification`; causa 2 se deduce del código.
+
+## 2026-11-26 — Resiliencia de reconexión BLE (log de desconexiones repetidas)
+- Causa: `ConnectionManager.scheduleReconnect` tras 2 intentos solo registraba un scan BLE pasivo y suspendía el poll
+  (`shouldScheduleSlowPoll = !passiveScanActive`); si el scan no disparaba, 10 h sin reconexión.
+- Fix: `reconnectDelayMs(attempt)` (2 s … tope 5 min, sin límite de intentos); scan pasivo ahora es solo disparador extra.
+  Test: `ConnectionManagerTest.reconnectBackoffGrowsAndIsCappedButNeverStops`.
+- Telemetría: el WARN de enlace perdido añade `doze/saver/batteryOptIgnored` (`powerContext()`), para diagnosticar la causa
+  raíz (gafas cerca, supervision timeout 8 sin explicar).
+- `ActivityLogActivity.share`: `EXTRA_TEXT` ya no lleva el log completo (TransactionTooLargeException 1.29 MB); fallback truncado a 100 K.
+- `app relay is DOWN`: pasa a INFO cuando las gafas aún no enviaron SPP_SERVER_UUID_SYNC (estado normal); WARN solo si el relay se ofreció y cayó.
+- Sin cambio: SpeechAudioSession (watchdog de volumen, no toca HFP/BLE) y `DevicesViewModel.disconnect` (código actual usa stopService; el FGS crash vino de build antigua).
+- Pendiente: verificación en dispositivo y `./gradlew :app:testDebugUnitTest` (sin Android SDK en esta máquina).
+
+## 2026-11-26 — Anomalías del 2.º log (plan `2026-11-26-log2-anomalies.md`)
+- A1 relay SPP: las gafas envían `CMD_SPP_SERVER_REQUEST_STATE_CLOSE` justo tras abrirse el RFCOMM (gestionan su SPP por su cuenta).
+  Ahora `REQUEST_CONNECT/STATE_OPEN/CLOSE` se registran en INFO con `relayEstablishing`; sin cambio de protocolo (falta evidencia).
+- A2 `SpeechAudioSession hold expired`: `TextToSpeechHelper` registra start/done/error/stop por id con ms desde `speak()`
+  (`speakTimes`) para ver si el engine omite callbacks. Corrección pendiente de esa evidencia.
+- A3 reinicios: `MyApp.logPreviousExitReason()` registra `ApplicationExitInfo` (API 30+) como WARN.
+- A4 `wear_status_change`: nuevo `core/WearState`; `InboundRouter` guarda el status (log solo al cambiar) y `powerContext()` lo incluye.
+- Pendiente: compilar/probar (sin Android SDK local) y revisar el próximo log.
+
+## 2026-11-26 — Tercer log: relay, TTS, sensor de uso, play/pausa espontáneo (plan `2026-11-26-log3-relay-wear-tts.md`)
+- B1 relay: `ConnectionManager.handleSppOpenRequest` fuerza `wake(force=true)` ante `SPP_SERVER_REQUEST_CONNECT` pasado el
+  cooldown, máx. `MAX_SPP_FORCED_RETRIES=3` por sesión BLE (contador reseteado en `beginConnect`). Antes el supervisor
+  suspendido ignoraba para siempre las peticiones de las gafas (cada ~2 s).
+- B2 TTS: `playNow` reinicia el motor y reencola una vez (`retriedIds`) si `speak` devuelve ERROR (-1); luego libera.
+- B3 `WearState`: WARN resumido si hay >=6 cambios de `wear_status_change` en 60 s (máx. 1 por 5 min).
+- B6 play/pausa: `TouchGestureManager.sendMediaKey` ahora usa `suppressExternalMediaButtonLoop` (antes podía re-entrar a la
+  MediaSession propia). Diagnóstico nuevo: log de cada tecla de media (`MyvuService.handleMediaKeyEvent`,
+  `MediaButtonReceiver`, `onPlay/onPause`) con device/source/eventTime + `media/PlaybackStateTrace` (estado de reproducción
+  de sesiones activas junto a `wear=`), enganchado en `MirrorNotificationListener.onListenerConnected`.
+- No aplicado a propósito: cambiar defaults de `wearDetectionEnabled`/`musicTouchPanelEnabled` ni debounce del sensor: solo si
+  el usuario confirma (prueba: desactivar Detección de uso, luego Control de música en touchpad) o el log lo respalde.
+- Pendiente: compilar/probar (sin Android SDK local) y revisar el próximo log.
+
+## 2026-11-26 — Cuarto log (plan `2026-11-26-log4-relay-playback-persist.md`)
+- C1: revertidos los reintentos forzados del relay (se gastaban en el init burst; las gafas cierran su SPP tras el handshake,
+  relay bajo demanda). `handleSppOpenRequest` vuelve a `wake(force = isRelayFeatureActive)`.
+- C4: nuevo `LogBus.diag()` = INFO que se persiste en disco (sobrevive a reinstalaciones). Usado en: transiciones de
+  `ConnectionManager.state`, batería de gafas, relay ready/closed, `Glasses wear status`, `Media key in`, `Playback ...`
+  y `Audio route added/removed` (A2DP/SCO).
+- C2: `PlaybackStateTrace` registra además `AudioDeviceCallback` (A2DP/SCO) con `mode` y `wear=` para correlacionar el pausado.
+  Captura manual si repite: `adb logcat -b all | grep -iE "avrcp|AudioFocus|MediaSessionService"`.
+- `crash_report.txt` (FGS 25-nov 15:02) es de build anterior; sin cambio.
+- Pendiente: compilar/probar (sin Android SDK) y dejar la app horas sin reinstalar; prueba del usuario con detección de uso y touchpad off.

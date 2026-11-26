@@ -47,6 +47,7 @@ class MirrorNotificationListener : NotificationListenerService() {
         super.onListenerConnected()
         _instance = WeakReference(this)
         LogBus.log("MirrorNotificationListener connected")
+        com.myvu.client.media.PlaybackStateTrace.start(this)
         scanActiveHealthNotifications()
     }
 

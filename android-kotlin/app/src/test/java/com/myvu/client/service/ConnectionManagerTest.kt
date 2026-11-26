@@ -172,9 +172,12 @@ class ConnectionManagerTest {
     }
 
     @Test
-    fun passiveScanSuppressesActiveSlowPoll() {
-        assertFalse(ConnectionManager.shouldScheduleSlowPoll(passiveScanActive = true))
-        assertTrue(ConnectionManager.shouldScheduleSlowPoll(passiveScanActive = false))
+    fun reconnectBackoffGrowsAndIsCappedButNeverStops() {
+        assertEquals(2000L, ConnectionManager.reconnectDelayMs(1))
+        assertEquals(4000L, ConnectionManager.reconnectDelayMs(2))
+        assertEquals(256000L, ConnectionManager.reconnectDelayMs(8))
+        assertEquals(300000L, ConnectionManager.reconnectDelayMs(9))
+        assertEquals(300000L, ConnectionManager.reconnectDelayMs(10_000))
     }
 
     @Test

@@ -309,7 +309,8 @@ class ActivityLogActivity : AppCompatActivity() {
                     Intent(Intent.ACTION_SEND).apply {
                         type = "text/plain"
                         putExtra(Intent.EXTRA_SUBJECT, "MYVU registro de actividad (${entries.size} eventos)")
-                        putExtra(Intent.EXTRA_TEXT, text)
+                        // El log completo viaja solo en el adjunto: EXTRA_TEXT grande revienta el binder (~1 MB).
+                        putExtra(Intent.EXTRA_TEXT, "MYVU registro de actividad (${entries.size} eventos), ver adjunto")
                         putExtra(Intent.EXTRA_STREAM, uri)
                         addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                     },
@@ -320,13 +321,16 @@ class ActivityLogActivity : AppCompatActivity() {
             LogBus.error("Error al compartir el registro de actividad", e)
             startActivity(
                 Intent.createChooser(
-                    Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, entries.joinToString("\n") { it.formattedLine }),
+                    Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, entries.joinToString("\n") { it.formattedLine }.takeLast(SHARE_TEXT_FALLBACK_MAX_CHARS)),
                     "Compartir texto"
                 )
             )
         }
     }
 }
+
+/** Tope del texto de respaldo: bien por debajo del límite de ~1 MB de una transacción binder. */
+private const val SHARE_TEXT_FALLBACK_MAX_CHARS = 100_000
 
 private fun formatEntryTime(timestamp: Long): String {
     return SimpleDateFormat("HH:mm:ss.SSS", Locale.US).format(Date(timestamp))

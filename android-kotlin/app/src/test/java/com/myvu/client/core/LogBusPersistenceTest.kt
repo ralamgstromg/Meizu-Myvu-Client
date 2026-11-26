@@ -47,6 +47,19 @@ class LogBusPersistenceTest {
     }
 
     @Test
+    fun diagPersistsInfoLine_andSurvivesRestart() {
+        LogBus.enablePersistence(file)
+        LogBus.diag("battery 55")
+        LogBus.log("plain info")
+        LogBus.flushPersistence()
+        val text = file.readText()
+        assertTrue(text.contains("battery 55"))
+        assertFalse(text.contains("plain info"))
+        restart()
+        assertTrue(LogBus.history().any { it.contains("battery 55") })
+    }
+
+    @Test
     fun reloadsPreviousProcessLines_afterRestart() {
         LogBus.enablePersistence(file)
         LogBus.warn("BLE link lost\nsecond line")

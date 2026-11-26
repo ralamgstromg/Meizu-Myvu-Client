@@ -115,6 +115,7 @@ class ConnectionManager(
             } else if (s != ConnectionState.READY) {
                 sessionStartTimeMs = 0L
             }
+            if (s != old) LogBus.diag("ConnectionManager state $old -> $s")
             _stateFlow.value = s
             listener?.onStateChanged(s)
         }
@@ -349,7 +350,7 @@ class ConnectionManager(
                     current.categoryId, current.modelId, current.name,
                     battery, current.btStatus
                 )
-                LogBus.log("glasses battery updated: $battery%")
+                LogBus.diag("glasses battery updated: $battery%")
                 listener?.onStateChanged(state)
             }
         }
@@ -689,18 +690,18 @@ class ConnectionManager(
         when (msg.cmd) {
             LinkCommands.CMD_SPP_SERVER_UUID_SYNC -> handleSppUuidSync(msg.data)
             LinkCommands.CMD_SPP_SERVER_REQUEST_CONNECT -> {
-                LogBus.trace("<- SPP_SERVER_REQUEST_CONNECT")
+                LogBus.log("<- SPP_SERVER_REQUEST_CONNECT (relayEstablishing=$relayEstablishing)")
                 handleSppOpenRequest()
             }
             LinkCommands.CMD_SPP_SERVER_REQUEST_STATE_OPEN -> {
-                LogBus.trace("<- SPP server open")
+                LogBus.log("<- SPP server open (relayEstablishing=$relayEstablishing)")
                 handleSppOpenRequest()
             }
             LinkCommands.CMD_SPP_SERVER_REQUEST_STATE_CLOSE -> {
                 sppServerOpen = false
                 lastSppServerClosedAt = System.currentTimeMillis()
                 if (relayEstablishing) {
-                    LogBus.trace("<- SPP server close (stale; relay still establishing)")
+                    LogBus.log("<- SPP server close while the relay was still establishing -- the glasses shut their SPP server themselves; relay stays passive until they ask for it again")
                     closeRelay()
                     supervisor?.onSppServerClosed()
                 } else {
@@ -723,6 +724,8 @@ class ConnectionManager(
             return
         }
         sppServerOpen = true
+        // Las gafas aceptan el RFCOMM y cierran su SPP tras el handshake (relay bajo demanda): solo se fuerza
+        // el relay cuando una función lo necesita; las peticiones espontáneas no justifican reintentos.
         supervisor?.wake(force = isRelayFeatureActive)
     }
 
@@ -765,11 +768,21 @@ class ConnectionManager(
             state = ConnectionState.IDLE
             return
         }
-        LogBus.warn("BLE $reason")
+        LogBus.warn("BLE $reason [${powerContext()}]")
         publishError(AppError.Device("Enlace BLE perdido: $reason").report("ConnectionManager"))
         teardown()
         state = ConnectionState.FAILED
         scheduleReconnect("BLE link dropped")
+    }
+
+    /** Estado de energía del teléfono al caer el enlace: ayuda a distinguir Doze/ahorro de fallo de radio. */
+    private fun powerContext(): String = try {
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
+        "doze=${pm?.isDeviceIdleMode} saver=${pm?.isPowerSaveMode} " +
+            "batteryOptIgnored=${pm?.isIgnoringBatteryOptimizations(context.packageName)} " +
+            com.myvu.client.core.WearState.describe()
+    } catch (e: Exception) {
+        "power=unknown"
     }
 
     // ---------------------------------------------------------- reconnect & passive scan
@@ -840,18 +853,12 @@ class ConnectionManager(
         conn.removeCallbacks(reconnectRunnable)
         reconnectAttempt++
         if (reconnectAttempt > MAX_FAST_RECONNECT_ATTEMPTS) {
+            // El scan pasivo es solo un disparador extra: si Android no lo entrega (gafas sin anunciarse, Doze)
+            // el poll con backoff sigue intentando, nunca se queda esperando para siempre.
             startPassiveScanIfPossible()
-            if (!shouldScheduleSlowPoll(passiveScanRegistered)) {
-                LogBus.log("$why -- passive BLE scan active; suspending periodic active retries to save battery")
-                listener?.onStateChanged(state)
-                return
-            }
-            LogBus.log("$why -- passive scan unavailable; fallback retry in ${SLOW_RECONNECT_MS / 1000}s")
-            conn.postDelayed(reconnectRunnable, SLOW_RECONNECT_MS)
-            return
         }
-        val delay = Math.min(RECONNECT_MAX_MS, RECONNECT_BASE_MS * (1L shl Math.min(5, reconnectAttempt - 1)))
-        LogBus.log("$why -- retrying in ${delay / 1000}s")
+        val delay = reconnectDelayMs(reconnectAttempt)
+        LogBus.log("$why -- retrying in ${delay / 1000}s (attempt $reconnectAttempt)")
         conn.postDelayed(reconnectRunnable, delay)
     }
 
@@ -985,7 +992,7 @@ class ConnectionManager(
             if (cause != null) {
                 LogBus.warn("app relay lost: ${cause.javaClass.simpleName}: ${cause.message}")
             } else {
-                LogBus.log("app relay closed")
+                LogBus.diag("app relay closed")
             }
             if (rfcomm === transport) {
                 rfcomm = null
@@ -1051,7 +1058,7 @@ class ConnectionManager(
             // BLE already executed the init burst and initialized the launcher.
             // Replaying all 27 init frames over RFCOMM wakes the screen and triggers reconnect loops on Flyme XR.
             session.ready = true
-            LogBus.log("app relay ready (init burst skipped — already completed on BLE)")
+            LogBus.diag("app relay ready (init burst skipped — already completed on BLE)")
             onSessionReady(transport)
         } else {
             conn.postDelayed({ sendInitBurst(session, transport) }, 500)
@@ -1522,10 +1529,10 @@ class ConnectionManager(
         if (bleSession.ready) {
             if (!relayFallbackWarned) {
                 relayFallbackWarned = true
-                LogBus.warn(
-                    "app relay is DOWN -- falling back to BLE. Features that " +
-                        "need the relay (nav HUD, teleprompter) may not respond."
-                )
+                val msg = "app relay is DOWN -- falling back to BLE. Features that " +
+                    "need the relay (nav HUD, teleprompter) may not respond."
+                // Sin SPP_SERVER_UUID_SYNC las gafas aún no ofrecen relay: es estado normal, no avería.
+                if (sppServerOpen) LogBus.warn(msg) else LogBus.log("$msg (glasses have not offered the relay yet)")
             }
             return bleSession
         }
@@ -1596,10 +1603,9 @@ class ConnectionManager(
         private const val SPP_COOLDOWN_MS = 15000L
         private const val RELAY_ESTABLISH_TIMEOUT_MS = 10000L
         private const val RECONNECT_BASE_MS = 2000L
-        private const val RECONNECT_MAX_MS = 60000L
-        /** Tras MAX_FAST_RECONNECT_ATTEMPTS (~2-3 min), usa scan BLE pasivo sin sondeo periódico activo. */
+        private const val RECONNECT_MAX_MS = 300000L
+        /** Desde este intento se registra además un scan BLE pasivo; el poll con backoff nunca se detiene. */
         internal const val MAX_FAST_RECONNECT_ATTEMPTS = 2
-        private const val SLOW_RECONNECT_MS = 1800000L
         private const val BLE_IDLE_SETTLE_MS = 3000L
         private const val BLE_POST_INTERACTION_SETTLE_MS = 1500L
         private const val AUDIO_CONNECT_DELAY_MS = 1200L
@@ -1609,7 +1615,9 @@ class ConnectionManager(
 
         private val AUDIO_MARKER = "\"code\":109".toByteArray(StandardCharsets.US_ASCII)
 
-        fun shouldScheduleSlowPoll(passiveScanActive: Boolean): Boolean = !passiveScanActive
+        /** Backoff exponencial 2s, 4s, 8s … con techo de 5 min; sin límite de intentos. */
+        internal fun reconnectDelayMs(attempt: Int): Long =
+            Math.min(RECONNECT_MAX_MS, RECONNECT_BASE_MS * (1L shl Math.min(7, Math.max(0, attempt - 1))))
 
         fun selectInitialSessionPriority(highPerfActive: Boolean): Int {
             return if (highPerfActive) {

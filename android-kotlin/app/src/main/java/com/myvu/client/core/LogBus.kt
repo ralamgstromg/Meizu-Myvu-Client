@@ -130,6 +130,25 @@ object LogBus {
         emit(Log.INFO, stamp() + "  " + safe, safe, null, finalSource, tag, deviceName)
     }
 
+    /**
+     * Línea INFO de diagnóstico que sí se persiste en disco: sobrevive a reinicios/reinstalaciones para poder
+     * correlacionar eventos (conexión, relay, batería, reproducción). Usar con moderación (tope 256 KB).
+     */
+    @JvmStatic
+    @JvmOverloads
+    fun diag(
+        msg: String,
+        source: DeviceSource? = null,
+        tag: String = TAG,
+        deviceName: String? = null
+    ) {
+        if (!isEnabled) return
+        val safe = redact(msg)
+        androidLog(Log.INFO, tag, safe, null)
+        val finalSource = source ?: inferDeviceSource(safe, tag)
+        emit(Log.INFO, stamp() + "  " + safe, safe, null, finalSource, tag, deviceName, persistInfo = true)
+    }
+
     @JvmStatic
     @JvmOverloads
     fun warn(
@@ -267,7 +286,8 @@ object LogBus {
         t: Throwable?,
         source: DeviceSource,
         tag: String,
-        deviceName: String?
+        deviceName: String?,
+        persistInfo: Boolean = false
     ) {
         val now = System.currentTimeMillis()
         val entry: LogEntry
@@ -290,7 +310,7 @@ object LogBus {
             if (ENTRIES.size >= CAPACITY) ENTRIES.removeFirst()
             ENTRIES.addLast(entry)
         }
-        persist(entry, t)
+        persist(entry, t, persistInfo)
 
         _logFlow.tryEmit(LogMessage(level, rawMsg, t, now))
         _entryFlow.tryEmit(entry)
@@ -398,9 +418,9 @@ object LogBus {
         persistExecutor?.submit {}?.get()
     }
 
-    private fun persist(entry: LogEntry, t: Throwable?) {
+    private fun persist(entry: LogEntry, t: Throwable?, persistInfo: Boolean = false) {
         val file = persistFile ?: return
-        if (entry.level < Log.WARN) return
+        if (entry.level < Log.WARN && !persistInfo) return
         val text = if (t == null) entry.message else "${entry.message}: ${t.javaClass.simpleName}: ${t.message}"
         val line = "${entry.timestamp}\t${entry.level}\t${entry.source.name}\t${escapeLine(text)}\n"
         persistExecutor?.execute { runCatching { file.appendText(line) } }

@@ -24,6 +24,7 @@ class MediaButtonReceiver : BroadcastReceiver() {
             intent.getParcelableExtra(Intent.EXTRA_KEY_EVENT) as? KeyEvent
         } ?: return
 
+        LogBus.log("MediaButtonReceiver -> keyCode=${event.keyCode} action=${event.action} device=${event.deviceId}")
         try {
             val handled = MyvuService.dispatchExternalMediaButton(context.applicationContext, event)
             if (handled && isOrderedBroadcast) {

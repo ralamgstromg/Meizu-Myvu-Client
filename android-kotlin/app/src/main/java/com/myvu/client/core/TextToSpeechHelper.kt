@@ -36,6 +36,10 @@ object TextToSpeechHelper : TextToSpeech.OnInitListener {
     /** Utterances that hold a [SpeechAudioSession] reference. Removal is the only way to release, so each ends once. */
     private val duckedIds = mutableSetOf<String>()
     private val duckHoldDurations = mutableMapOf<String, Long>()
+    /** uptime en que se llamó a speak() por id; solo para diagnóstico. Se limpia en finish(). */
+    private val speakTimes = mutableMapOf<String, Long>()
+    /** Utterances ya reintentadas tras un error de speak(); evita bucles de reinicio del motor. */
+    private val retriedIds = mutableSetOf<String>()
 
     private class PendingUtterance(val id: String, val text: String)
 
@@ -44,14 +48,23 @@ object TextToSpeechHelper : TextToSpeech.OnInitListener {
         override fun onStart(utteranceId: String?) {
             idleHandler.removeCallbacks(idleShutdownRunnable)
             if (utteranceId == null) return
+            traceUtterance(utteranceId, "start")
             val holdMs = synchronized(lock) { duckHoldDurations[utteranceId] } ?: return
             SpeechAudioSession.extendHold(holdMs)
         }
-        override fun onDone(utteranceId: String?) = finish(utteranceId)
+        override fun onDone(utteranceId: String?) { traceUtterance(utteranceId, "done"); finish(utteranceId) }
         @Deprecated("Deprecated in Java")
-        override fun onError(utteranceId: String?) = finish(utteranceId)
-        override fun onError(utteranceId: String?, errorCode: Int) = finish(utteranceId)
-        override fun onStop(utteranceId: String?, interrupted: Boolean) = finish(utteranceId)
+        override fun onError(utteranceId: String?) { traceUtterance(utteranceId, "error"); finish(utteranceId) }
+        override fun onError(utteranceId: String?, errorCode: Int) { traceUtterance(utteranceId, "error=$errorCode"); finish(utteranceId) }
+        override fun onStop(utteranceId: String?, interrupted: Boolean) { traceUtterance(utteranceId, "stop(interrupted=$interrupted)"); finish(utteranceId) }
+    }
+
+    /** Diagnóstico de `SpeechAudioSession hold expired`: deja ver si el engine emite onDone/onError/onStop. */
+    private fun traceUtterance(id: String?, event: String) {
+        if (id == null) return
+        val spokenAt = synchronized(lock) { speakTimes[id] }
+        val elapsed = if (spokenAt != null) " +${android.os.SystemClock.uptimeMillis() - spokenAt}ms" else ""
+        LogBus.log("TextToSpeechHelper -> $id $event$elapsed")
     }
 
     private fun scheduleIdleShutdown() {
@@ -190,6 +203,8 @@ object TextToSpeechHelper : TextToSpeech.OnInitListener {
         val ids = synchronized(lock) {
             pendingUtterances.clear()
             duckHoldDurations.clear()
+            speakTimes.clear()
+            retriedIds.clear()
             duckedIds.toList().also { duckedIds.clear() }
         }
         repeat(ids.size) { SpeechAudioSession.release() }
@@ -211,16 +226,31 @@ object TextToSpeechHelper : TextToSpeech.OnInitListener {
         val params = Bundle().apply {
             putInt(TextToSpeech.Engine.KEY_PARAM_STREAM, android.media.AudioManager.STREAM_MUSIC)
         }
+        synchronized(lock) { speakTimes[id] = android.os.SystemClock.uptimeMillis() }
         val result = tts?.speak(com.myvu.client.core.locale.SpeechNormalizer.normalize(text), queueMode, params, id)
         if (result != TextToSpeech.SUCCESS) {
             LogBus.warn("TextToSpeechHelper -> speak returned $result")
-            finish(id)
+            val ctx = appContext
+            val firstFailure = synchronized(lock) { retriedIds.add(id) }
+            if (firstFailure && ctx != null) {
+                // Motor TTS caído (binder muerto/apagado): descartar la instancia, reiniciar y reencolar una vez.
+                LogBus.log("TextToSpeechHelper -> restarting the TTS engine and retrying $id once")
+                runCatching { tts?.shutdown() }
+                tts = null
+                isInitialized = false
+                synchronized(lock) { pendingUtterances.add(PendingUtterance(id, text)) }
+                init(ctx)
+            } else {
+                finish(id)
+            }
         }
     }
 
     private fun finish(id: String?) {
         if (id == null) return
         val wasDucked = synchronized(lock) {
+            speakTimes.remove(id)
+            retriedIds.remove(id)
             duckHoldDurations.remove(id)
             duckedIds.remove(id)
         }

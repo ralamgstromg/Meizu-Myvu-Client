@@ -703,8 +703,12 @@ object TouchGestureManager {
                 val now = SystemClock.uptimeMillis()
                 val down = KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0)
                 val up = KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0)
-                am.dispatchMediaKeyEvent(down)
-                am.dispatchMediaKeyEvent(up)
+                // Sin supresión, la tecla re-despachada vuelve a nuestra propia MediaSession (prioridad) y genera un bucle.
+                com.myvu.client.service.MyvuService.suppressExternalMediaButtonLoop {
+                    am.dispatchMediaKeyEvent(down)
+                    am.dispatchMediaKeyEvent(up)
+                }
+                LogBus.log("TouchGestureManager -> Sent media key $keyCode")
             }
         } catch (e: Exception) {
             LogBus.error("Could not send media key $keyCode", e)

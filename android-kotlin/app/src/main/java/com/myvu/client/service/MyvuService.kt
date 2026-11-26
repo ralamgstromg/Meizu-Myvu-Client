@@ -435,7 +435,12 @@ class MyvuService : Service(), ConnectionManager.Listener {
 
     internal fun handleMediaKeyEvent(event: KeyEvent): Boolean {
         if (SystemClock.uptimeMillis() < suppressMediaButtonUntilMs) {
+            LogBus.log("Media key suppressed (loop guard): keyCode=${event.keyCode} action=${event.action} device=${event.deviceId} src=${event.source}")
             return false
+        }
+        if (event.action == KeyEvent.ACTION_DOWN) {
+            // Origen del evento: ayuda a distinguir teclas AVRCP de las gafas de las generadas por la propia app.
+            LogBus.diag("Media key in: keyCode=${event.keyCode} device=${event.deviceId} src=${event.source} eventTime=${event.eventTime} ${com.myvu.client.core.WearState.describe()}")
         }
 
         val supported = when (event.keyCode) {
@@ -559,10 +564,12 @@ class MyvuService : Service(), ConnectionManager.Listener {
                 }
 
                 override fun onPlay() {
+                    LogBus.log("MediaSession.onPlay (external controller)")
                     handleMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PLAY))
                 }
 
                 override fun onPause() {
+                    LogBus.log("MediaSession.onPause (external controller)")
                     handleMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_MEDIA_PAUSE))
                 }
 

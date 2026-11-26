@@ -406,6 +406,13 @@ class InboundRouter(private val sender: Sender) {
             "iot_voice_asr_time", "wear_data_collect", "starrynet_devices_disconnect",
             "starrynet_devices_reconnect", "screen_off_timeout_change", "standby_position"
         )
+        if (actionName == "wear_status_change") {
+            val status = item.optJSONObject("_event_attr_value_")?.optInt("status", -1) ?: -1
+            if (com.myvu.client.core.WearState.update(status)) {
+                LogBus.diag("Glasses wear status -> $status")
+            }
+            return null
+        }
         if (actionName in nonTouchTelemetry) {
             return null
         }
